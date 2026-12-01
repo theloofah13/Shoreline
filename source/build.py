@@ -55,8 +55,9 @@ def check_games(data):
                     problems.append(f"{where}: text fields must default to \"\"")
                 elif t == "choice" and f["def"] not in [o[0] for o in f["options"]]:
                     problems.append(f"{where}: default {f['def']!r} isn't one of the options")
-                elif t == "range" and not (f["min"] <= f["def"] <= f["max"]):
-                    problems.append(f"{where}: default outside min/max")
+                elif t == "range" and not (f["def"] in dict(f.get("specials") or []) if isinstance(f["def"], str)
+                                           else f["min"] <= f["def"] <= f["max"]):
+                    problems.append(f"{where}: default outside min/max (or not one of its named values)")
                 elif t == "toggle" and not isinstance(f["def"], bool):
                     problems.append(f"{where}: toggle default must be true/false")
         for gr in g["groups"]:
