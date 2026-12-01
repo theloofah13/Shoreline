@@ -202,6 +202,11 @@
   .names-hint.warn { color: #000; background: #f0de94; border-radius: 4px; padding: 2px 8px; justify-self: start; }
   .names-hint:empty { display: none; }
 
+  /* join a game */
+  .join-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; margin: 14px 0 4px; }
+  .join-grid label { font-weight: 400; }
+  .host-info a { color: var(--link); font-weight: 500; }
+
   .adv-head { margin: 6px 0 8px; color: var(--muted); font-size: 14px; }
   .tag { display: inline-block; font: 500 11px/1.6 var(--body); letter-spacing: .7px; text-transform: uppercase;
     color: #000; background: var(--yellow); border-radius: 3px; padding: 0 7px; margin-left: 8px; vertical-align: .45em;
@@ -297,6 +302,7 @@
   <h1>Shore<span>line</span></h1>
   <p>A YAML maker for Archipelago: add your games, set your options, save your YAML.</p>
   <div class="top-actions"><button class="btn secondary" id="open-yaml">Open a YAML</button>
+    <button class="btn secondary" id="join-open">Join a game</button>
     <button class="btn secondary" id="host-open">Host a game</button></div>
 </header>
 <div class="intro">
@@ -347,6 +353,25 @@
         <th>ROM needed?</th></tr></thead><tbody></tbody></table></div>
       <div class="finder-detail" id="fdetail"><p class="note">Search for a game, then pick it from the list.</p></div>
     </div>
+  </div>
+</div>
+
+<!-- Join a game -->
+<div class="modal" id="join" hidden>
+  <div class="card" style="width:min(720px,100%)" role="dialog" aria-modal="true" aria-labelledby="join-title">
+    <div class="modal-top"><h2 id="join-title">Join a game</h2>
+      <div class="btns"><button class="btn secondary" id="join-close">Close</button></div></div>
+    <div class="join-grid">
+      <label for="j-addr">Room</label><input type="text" id="j-addr" placeholder="archipelago.gg:38281, or the room's link">
+      <span>Game</span><span id="j-game-dd"></span>
+      <label for="j-name">Slot name</label><input type="text" id="j-name" maxlength="16">
+      <label for="j-pass">Password</label><input type="text" id="j-pass" placeholder="Only if the host set one">
+    </div>
+    <p class="status" id="j-status"></p>
+    <div class="host-info" id="j-how"></div>
+    <div class="btns"><button class="btn" id="j-text">Open the Text Client</button>
+      <button class="btn secondary" id="j-copy">Copy connection details</button>
+      <button class="btn secondary" id="j-launcher">Open Archipelago Launcher</button></div>
   </div>
 </div>
 
@@ -1350,13 +1375,13 @@ $("check").onclick = async () => {
 /* ------------------------------------------------------------------ pop-up windows */
 function openModal(id) { $(id).hidden = false; }
 function closeModal(id) { $(id).hidden = true; if (id === "host") clearInterval(hostTimer); }
-for (const [m, b] of [["finder", "finder-close"], ["host", "host-close"], ["logm", "log-close"]]) {
+for (const [m, b] of [["finder", "finder-close"], ["host", "host-close"], ["join", "join-close"], ["logm", "log-close"]]) {
   $(b).onclick = () => closeModal(m);
   $(m).onmousedown = e => { if (e.target === $(m)) closeModal(m); };
 }
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  const top = ["askm", "assetm", "logm", "host", "finder"].find(id => !$(id).hidden);
+  const top = ["askm", "assetm", "logm", "join", "host", "finder"].find(id => !$(id).hidden);
   if (top === "askm") $("askm").cancel();
   else if (top === "assetm") $("asset-cancel").click();
   else if (top) closeModal(top);
@@ -1533,6 +1558,68 @@ async function uninstall(r) {
   if (res.ok && state.my_games.includes(res.gid)) removeGame(res.gid);
   await refreshFinder(r.n, res.message);
 }
+
+/* ------------------------------------------------------------------ join a game
+   What to type where to connect, the game's setup guide, and the Text Client for chat and hints. */
+let joinGame = null;
+function setJoinStatus(msg, kind = "") { const s = $("j-status"); s.className = "status " + kind; s.textContent = msg; }
+
+$("join-open").onclick = async () => {
+  if (!state.my_games.length) { await tell("Add your game first (+ Add a game), so I know what you're joining with."); return; }
+  persist();
+  joinGame = current ? current.id : state.my_games[0];
+  setJoinStatus("");
+  openModal("join");
+  $("j-game-dd").replaceChildren(makeSelect(state.my_games.map(id => [id, shortName(id)]), joinGame,
+    id => { joinGame = id; fillJoin(); }, { label: "Game" }));
+  await fillJoin(true);
+};
+
+async function fillJoin(first = false) {
+  $("j-name").value = state.names[joinGame] || "";
+  $("j-how").textContent = "";
+  const info = await api.join_info(joinGame);
+  if (first && !$("j-addr").value) $("j-addr").value = info.address || "";
+  const steps = [
+    `1. Start ${info.game} with its Archipelago mod or client, as its setup guide explains.` +
+      (info.rom ? " This game runs in an emulator, connected through a client you open from the Archipelago Launcher." : ""),
+    "2. Connect using the room, slot name and password above. The slot name must match your YAML exactly.",
+    "3. Optional: the Text Client shows the room's chat, and you can ask for hints there (type !hint and an item name).",
+  ];
+  $("j-how").innerHTML = esc(steps.join("\n")) +
+    (info.guide ? `\n\n<a href="${esc(info.guide)}" target="_blank" rel="noopener">Open the ${esc(info.game)} setup guide</a>` : "");
+}
+
+// A room link (https://archipelago.gg/room/...) becomes the address to connect to.
+async function resolveRoom() {
+  const v = $("j-addr").value.trim();
+  if (!/^https?:\/\//i.test(v)) return v;
+  setJoinStatus("Looking up the room…", "muted");
+  const r = await api.resolve_room(v);
+  if (r.error) { setJoinStatus(r.error, "err"); return null; }
+  $("j-addr").value = r.address;
+  setJoinStatus(`Room address: ${r.address}`);
+  return r.address;
+}
+$("j-addr").onchange = resolveRoom;
+$("j-text").onclick = async () => {
+  const address = await resolveRoom(), name = $("j-name").value.trim();
+  if (address === null) return;
+  if (!address || !name) { setJoinStatus("Fill in the room and your slot name first.", "err"); return; }
+  const r = await api.open_text_client(address, name, $("j-pass").value);
+  setJoinStatus(r.error || "Opening the Text Client. It connects by itself.", r.error ? "err" : "");
+};
+$("j-copy").onclick = async () => {
+  const address = await resolveRoom();
+  if (address === null) return;
+  const text = `Room: ${address}\nSlot name: ${$("j-name").value.trim()}` + ($("j-pass").value ? `\nPassword: ${$("j-pass").value}` : "");
+  try { await navigator.clipboard.writeText(text); flash($("j-copy"), "Copied! ✔"); }
+  catch { setJoinStatus("Couldn't copy. Select the text and copy it manually.", "err"); }
+};
+$("j-launcher").onclick = async () => {
+  const r = await api.open_launcher();
+  setJoinStatus(r.error || "Opening the Archipelago Launcher.", r.error ? "err" : "");
+};
 
 /* ------------------------------------------------------------------ host a game (app only) */
 let hostTimer = null, hostSel = new Set();

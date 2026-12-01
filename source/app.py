@@ -9,10 +9,12 @@ import copy
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
 import time
+import urllib.parse
 import webbrowser
 
 import webview
@@ -181,10 +183,14 @@ class Api:
         self._save()
         return os.path.basename(path)
 
+    def _game_name(self, gid):
+        """Archipelago's name for a game in my list."""
+        gid = str(gid)
+        return next((g["game"] for g in self._library if g["id"] == gid), gid[5:] if gid.startswith("auto:") else None)
+
     def names(self, gid):
         """Item and location names for a game's suggestions (see names.py), or {}."""
-        gid = str(gid)
-        game = next((g["game"] for g in self._library if g["id"] == gid), gid[5:] if gid.startswith("auto:") else None)
+        game = self._game_name(gid)
         folder = self._ap_folder()
         if not game:
             return {}
@@ -205,6 +211,64 @@ class Api:
             return item_names.for_game(game, folder, path, needs_rom, SETTINGS_DIR)
         except Exception:
             return {}
+
+    # ------------------------------------------------------------ joining a game
+    def join_info(self, gid):
+        """What the Join window shows for a game: its setup guide, whether it needs a ROM, the last room."""
+        game = self._game_name(gid)
+        out = {"game": game, "guide": "", "rom": None, "address": self._settings.get("join_address", "")}
+        try:
+            if self._rows is None:
+                self.sheet()
+            rows = self._rows or []
+            r = next((r for r in rows if self._curated.get(r["name"]) == gid), None) or \
+                next((r for r in rows if worlds.same_game(game, r["name"])), None)
+            if r:
+                out["guide"] = r["guide"]
+                out["rom"] = self._answers_for(r)[1]
+        except Exception:
+            pass
+        # Built-in games only link the general tutorial list on the sheet: their own page is better.
+        if not out["guide"] or out["guide"].rstrip("/").endswith("archipelago.gg/tutorial"):
+            custom = any(i.get("game") == game for i in self._installed.values())
+            if game and not custom and game in auto_forms.template_index(self._ap_folder()):
+                out["guide"] = "https://archipelago.gg/games/" + urllib.parse.quote(game) + "/info/en"
+        return out
+
+    def resolve_room(self, text):
+        """A room link (https://archipelago.gg/room/...) -> the address to connect to (host:port)."""
+        m = re.match(r"https?://([^/\s]+)/room/([\w-]+)", str(text).strip())
+        if not m:
+            return {"address": str(text).strip()}
+        host, room = m.groups()
+        try:
+            data = json.loads(worlds._get(f"https://{host}/api/room_status/{room}", timeout=20))
+        except Exception:
+            return {"error": "Couldn't look up that room. Open the room page in your browser and copy the address "
+                             f"it shows (like {host}:12345)."}
+        port = data.get("last_port")
+        if not port:
+            return {"error": "That room isn't running right now. Open the room page in your browser (that starts "
+                             "it), then try again."}
+        return {"address": f"{host}:{port}"}
+
+    def open_text_client(self, address, name, password=""):
+        """Open Archipelago's Text Client, already connecting to the room (for chat and hints)."""
+        exe = os.path.join(self._ap_folder() or "", "ArchipelagoTextClient.exe")
+        if not os.path.isfile(exe):
+            return {"error": "Couldn't find ArchipelagoTextClient.exe. Pick your Archipelago folder with 'AP folder…'."}
+        args = [exe, "--connect", str(address), "--name", str(name)] + (["--password", str(password)] if password else [])
+        subprocess.Popen(args, cwd=os.path.dirname(exe))
+        self._settings["join_address"] = str(address)
+        self._save()
+        return {"ok": True}
+
+    def open_launcher(self):
+        exe = os.path.join(self._ap_folder() or "", "ArchipelagoLauncher.exe")
+        if not os.path.isfile(exe):
+            return {"error": "Couldn't find ArchipelagoLauncher.exe. Pick your Archipelago folder with 'AP folder…'."}
+        subprocess.Popen([exe], cwd=os.path.dirname(exe))
+        return {"ok": True}
 
     def open_yaml(self):
         """Pick a YAML file and read it. Returns {file, name, game, gid, options, notes}, {error}, or None."""
