@@ -766,7 +766,8 @@ function renderForm() {
       <input type="text" id="pname" maxlength="16" placeholder="Your slot name" value="${esc(state.names[current.id] || "")}"></div>
     <div class="err" id="nameerr"></div>
     <div class="setup-row"><span>Setup</span><span id="setup-dd"></span>
-      <button class="linkish" id="setup-new">Save as new setup…</button>
+      <button class="linkish" id="setup-blank">New setup…</button>
+      <button class="linkish" id="setup-new">Duplicate…</button>
       <button class="linkish" id="setup-rename">Rename</button>
       <button class="linkish" id="setup-del">Delete</button></div>`;
   renderSetupBar();
@@ -912,8 +913,18 @@ function renderSetupBar() {
   const names = Object.keys(su.saved);
   $("setup-dd").replaceChildren(makeSelect(names.map(n => [n, n]), su.active, useSetup, { label: "Setup", small: true }));
   $("setup-del").hidden = names.length < 2;
+  $("setup-blank").onclick = async () => {
+    const n = await askText("Name the new setup. It starts with every option at its default; this one stays as it is.",
+      su.saved["New setup"] ? uniqueSetup(su, "New setup") : "New setup", "Create");
+    if (!n) return;
+    if (su.saved[n]) { await tell(`There's already a setup called "${n}".`); return; }
+    persist();
+    su.saved[n] = { name: $("pname").value, values: {} };  // no saved values = every option at its default
+    await useSetup(n);
+    setStatus(`New setup "${n}", with every option at its default`, "muted");
+  };
   $("setup-new").onclick = async () => {
-    const n = await askText("Name the new setup. It starts as a copy of this one.", uniqueSetup(su, su.active), "Create");
+    const n = await askText("Name the copy. It starts with the same options as this setup.", uniqueSetup(su, su.active), "Create");
     if (!n) return;
     if (su.saved[n]) { await tell(`There's already a setup called "${n}".`); return; }
     persist();

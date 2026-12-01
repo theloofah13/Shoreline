@@ -57,7 +57,9 @@ It's a Windows app: one file, `Shoreline.exe`, with nothing to install.
 
 Each game can keep several **setups**, each with its own options and slot name. Examples are
 "Chill run" and "Race", or one per friend if you make their YAMLs. Use the **Setup** dropdown
-under the slot name, and **Save as new setup…** to copy the current one.
+under the slot name to switch. **New setup…** starts one with every option at its default, and
+**Duplicate…** copies the current one. There's no Save button: every change is saved
+automatically, so a setup is always as you left it.
 
 ### Opening a YAML
 
