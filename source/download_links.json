@@ -1,5 +1,9 @@
 {
   "_about": "Better download links than the community sheet's, found by hand: sheet game name -> link. Shoreline uses these instead of the sheet's link (for installing, updates and the ROM check). Links can be GitHub, GitLab or Codeberg/Gitea pages, or a link straight to the .apworld.",
   "links": {
+    "Blasphemous 2": "https://github.com/TRPG0/Archipelago/releases/tag/blas2-1.2.0",
+    "Kingdom Two Crowns": "https://github.com/MultyGaming/Archipelago-Kingdom-two-Crown/releases",
+    "Mother (Earthbound Beginnings)": "https://github.com/Nathan-R-Og/Archipelago/tree/mother",
+    "Super Adventure Island II": "https://github.com/simc1991/Archipelago/releases"
   }
 }

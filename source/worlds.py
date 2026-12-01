@@ -237,7 +237,8 @@ ROM_CODE = re.compile(r"APProcedurePatch|APDeltaPatch|APAutoPatchInterface|APPat
 # Emulator names only count in program code: data files can contain them by accident (Muse Dash has a song
 # called "Dolphin").
 EMU_CODE = re.compile(r"\b(?:dolphin|pcsx2|duckstation|bizhawk|retroarch|mgba|project ?64)\b", re.I)
-_DATA_FILE = re.compile(r"(?:^|/)(?:test|tests)/|data|items?\.py$|locations?\.py$|songs?|names?\.py$", re.I)
+# Files that are lists of names (items, locations, songs...), where words like "dolphin" are just names.
+_DATA_FILE = re.compile(r"(?:^|/)(?:test|tests)/|data|(?:item|location|region|enemy|enemies)s?[^/]*\.py$|songs?|names?\.py$", re.I)
 ROM_TEXT = re.compile(r"\b(?:roms?|iso|isos|wbfs|rvz|z64|sfc|smc|gba|gbc|nds|bizhawk|sni|dolphin|pcsx2|duckstation|"
                       r"retroarch|project ?64|mgba|emulators?)\b", re.I)
 
@@ -347,7 +348,7 @@ def _release(name, tag, published, prerelease, assets):
             "assets": assets}
 
 
-def _choose(releases, game_name, query, repo, page):
+def _choose(releases, game_name, query, repo, page, is_fork=lambda: False):
     """The newest stable release with an .apworld for this game (looking inside .zip files if needed)."""
     apw = lambda r: [a for a in r["assets"] if a[0].lower().endswith(".apworld")]
 
@@ -357,17 +358,24 @@ def _choose(releases, game_name, query, repo, page):
         hay = _norm(f"{r['name'] or ''} {r['tag'] or ''}")
         return bool(t) and (t in hay or t.replace(" ", "") in hay.replace(" ", ""))
 
+    narrowed = []  # did a release mention this game?
+
     def narrow(rs):
         for term in (query, game_name):
             hits = [r for r in rs if mentions(r, term)]
             if hits:
+                narrowed.append(True)
                 return hits
         return rs
 
-    with_files = narrow([r for r in releases if apw(r)])
-    if with_files:
+    all_with = [r for r in releases if apw(r)]
+    with_files = narrow(all_with)
+    if with_files and narrowed:
         stable = [r for r in with_files if not r["prerelease"]]
         rel = (stable or with_files)[0]  # newest first
+        assets = apw(rel)
+    elif with_files:
+        rel = _guess_release(all_with, apw, game_name, is_fork)
         assets = apw(rel)
     else:
         # No .apworld attached: look inside the newest releases' .zip files for one.
@@ -386,18 +394,54 @@ def _choose(releases, game_name, query, repo, page):
                 break
         if not assets:
             raise LookupError("no_apworld")
-    # Best-matching file first (by name or initials), in case there are several
-    gname, ginit = _norm(game_name).replace(" ", ""), _initials(game_name)
-
-    def score(a):
-        stem = _norm(os.path.splitext(a[0])[0]).replace(" ", "")
-        return max(difflib.SequenceMatcher(None, stem, gname).ratio(),
-                   1.0 if stem and stem == ginit else 0.0,
-                   0.9 if stem and (stem in gname or gname.startswith(stem)) else 0.0)
-
-    assets = sorted(assets, key=score, reverse=True)
+    assets = sorted(assets, key=lambda a: _name_score(a[0], game_name), reverse=True)
     return {"repo": repo, "release": rel["name"], "tag": rel["tag"], "published": rel["published"],
             "prerelease": rel["prerelease"], "assets": assets, "page": page}
+
+
+def _guess_release(releases, apw, game_name, is_fork):
+    """No release mentions the game. Forks of Archipelago often hold releases for many different games,
+    so the newest release might be another game's: find one that's really this game's.
+    1. a file named like the game; 2. not a fork: the newest release (a repo for one game);
+    3. the game named inside the newest few files. Otherwise it isn't there."""
+    stable = [r for r in releases if not r["prerelease"]] or releases
+    best = lambda r: max(apw(r), key=lambda a: _name_score(a[0], game_name))
+    for r in stable:
+        if _name_score(best(r)[0], game_name) >= 0.6:
+            return r
+    # One file name throughout (allowing renames like sonic1 -> sonic1-0.5.0-fixed): a repo for one game.
+    stems = sorted({re.sub(r"[^a-z0-9]", "", os.path.splitext(a[0].lower())[0]) for r in releases for a in apw(r)}, key=len)
+    one_game = all(s.startswith(stems[0]) for s in stems) if stems and stems[0] else False
+    if len(releases) == 1 or one_game or not is_fork():
+        return stable[0]
+    for r in stable[:4]:
+        try:
+            inside = apworld_game(best(r)[1])
+        except Exception:
+            continue
+        if inside and same_game(inside, game_name):
+            return r
+    raise LookupError("no_apworld")
+
+
+def apworld_game(asset_url):
+    """The game name written inside an .apworld on the web (downloads it)."""
+    z = zipfile.ZipFile(io.BytesIO(download_apworld(asset_url)))
+    meta = next((n for n in z.namelist() if n.endswith("archipelago.json")), None)
+    if meta:
+        game = json.loads(z.read(meta).decode("utf-8")).get("game")
+        if game:
+            return game
+    return find_game_name("\n".join(z.read(n).decode("utf-8", "replace") for n in z.namelist() if n.endswith(".py")))
+
+
+def _name_score(filename, game_name):
+    """How much a file name looks like the game's name (0..1), by spelling or initials."""
+    stem = _norm(os.path.splitext(filename)[0]).replace(" ", "")
+    gname, ginit = _norm(game_name).replace(" ", ""), _initials(game_name)
+    return max(difflib.SequenceMatcher(None, stem, gname).ratio(),
+               1.0 if stem and stem == ginit else 0.0,
+               0.9 if stem and (stem in gname or gname.startswith(stem)) else 0.0)
 
 
 def _repo_files(repo, files, game_name, page):
@@ -407,6 +451,9 @@ def _repo_files(repo, files, game_name, page):
         raise LookupError("no_apworld")
     old = re.compile(r"(^|/)(dist|old|archive|previous|backup|test)s?/", re.I)
     files = sorted(files, key=lambda f: (bool(old.search(f[0])), f[0].count("/"), f[0]))
+    if len({os.path.basename(f[0]).lower() for f in files}) > 1:  # several different files: a matching one first
+        matching = [f for f in files if _name_score(os.path.basename(f[0]), game_name) >= 0.6]
+        files = sorted(matching, key=lambda f: -_name_score(os.path.basename(f[0]), game_name)) +                 [f for f in files if f not in matching]
     return {"repo": repo, "release": "file in the repository", "tag": None, "published": "", "prerelease": False,
             "assets": [(os.path.basename(path), raw, size) for path, raw, size in files], "page": page}
 
@@ -429,11 +476,19 @@ def _github(url, game_name):
                          [(a["name"], a["browser_download_url"], a.get("size", 0)) for a in r.get("assets", [])])
                 for r in raw if not r.get("draft")]
     page = f"https://github.com/{owner}/{repo}/releases"
+    info = {}
+
+    def repo_info():
+        if not info:
+            info.update(json.loads(_get(api, accept=gh)))
+        return info
+
     try:
-        return _choose(releases, game_name, query, f"github.com/{owner}/{repo}", page)
+        return _choose(releases, game_name, query, f"github.com/{owner}/{repo}", page,
+                       is_fork=lambda: bool(repo_info().get("fork")))
     except LookupError:
         pass
-    info = json.loads(_get(api, accept=gh))
+    info = repo_info()
     branch = info.get("default_branch") or "main"
     tree = json.loads(_get(f"{api}/git/trees/{urllib.parse.quote(branch)}?recursive=1", accept=gh)).get("tree", [])
     files = [(t["path"], f"https://github.com/{owner}/{repo}/raw/{urllib.parse.quote(branch)}/{urllib.parse.quote(t['path'])}",
