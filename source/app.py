@@ -21,7 +21,7 @@ import webview
 import yaml
 
 import auto_forms
-import names as item_names
+import item_names
 import worlds
 from core import (APP_NAME, AP_GUESSES, NO_WINDOW, PORT, SETTINGS_DIR, UPLOAD_PAGE, find_data_file, find_generator,
                   generator_error, load_settings, local_ip, run_generator, save_settings, yaml_players)
@@ -189,7 +189,7 @@ class Api:
         return next((g["game"] for g in self._library if g["id"] == gid), gid[5:] if gid.startswith("auto:") else None)
 
     def names(self, gid):
-        """Item and location names for a game's suggestions (see names.py), or {}."""
+        """Item and location names for a game's suggestions (see item_names.py), or {}."""
         game = self._game_name(gid)
         folder = self._ap_folder()
         if not game:

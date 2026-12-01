@@ -32,20 +32,46 @@ It's a Windows app: one file, `Shoreline.exe`, with nothing to install.
    - 9 games (Balatro, Bloons TD6, Hollow Knight, Hollow Knight: Silksong, Majora's Mask
      Recompiled, Metroid Fusion, Metroid: Zero Mission, Ocarina of Time, Super Metroid) have
      hand-written labels and plain-English help on every option.
-   - Any other game gets a form built automatically from Archipelago's own option list. Games that need an extra APWorld can be installed from the search
-     window, which downloads it from the game's GitHub release after you confirm. Use the
-     **Installed APWorlds** and **Built into Archipelago** filters to narrow the list. The
+   - Any other game gets a form built automatically from Archipelago's own option list.
+   - Games that need an extra APWorld can be installed from the search window, which downloads it
+     from the game's GitHub release after you confirm. When an installed APWorld has a newer
+     release, the list marks it with **· update**, and **Update APWorld** installs it.
+   - Use the **Installed APWorlds** and **Built into Archipelago** filters to narrow the list. The
      **ROM needed?** column tells you whether you'll need your own copy of the game file.
 2. **Enter your slot name**, the name you'll use to join the room. Every player needs a
    different one. You can't save until it's filled in.
 3. **Choose your options.** The main options are shown first. Groups marked **ADVANCED** are
    fine-tuning: they start folded away, and an option in them is only written to your YAML if
-   you change it. Your goal is always written. Most options can also be set to 🎲 Random.
+   you change it. Your goal is always written.
+   - Most options can be set to 🎲 **Random**. Dropdowns also have 🎲 **Weighted random…**:
+     give each choice a number, and higher numbers are more likely (for example 70 and 30).
+   - Boxes that take item or location names, like "Start with these items", suggest names as you
+     type, and point out names the game doesn't have.
 4. **Save YAML**. The file is named after your slot name.
    Give it to whoever is hosting.
 5. **Check with Archipelago**: runs Archipelago's generator on your YAML to confirm it works.
    "Unlucky shuffle" (a FillError) means the YAML is fine but that particular random roll
    didn't work out. Shoreline retries automatically.
+
+### Setups
+
+Each game can keep several **setups**, each with its own options and slot name. Examples are
+"Chill run" and "Race", or one per friend if you make their YAMLs. Use the **Setup** dropdown
+under the slot name, and **Save as new setup…** to copy the current one.
+
+### Opening a YAML
+
+**Open a YAML** (at the top) loads any YAML into the form, for example last week's file or a
+friend's. It opens into a new setup named after the file, so nothing you have is overwritten.
+Anything Shoreline can't show (an option the game doesn't have, `triggers`, more than one player
+in a file) is listed when it opens.
+
+### Joining a game
+
+**Join a game** (at the top) puts what you need to connect in one place: the room address (paste
+an archipelago.gg room link and Shoreline finds the address), your slot name, and the password.
+It links the game's setup guide, says when the game runs through an emulator client, and can
+open Archipelago's **Text Client** (for the chat and hints), already connecting to the room.
 
 ### Hosting a game
 
@@ -68,8 +94,10 @@ Everything it saves lives in **`%APPDATA%\ArchipelagoYamlMaker\`**:
 
 | File / folder | What it is |
 |---|---|
-| `settings.json` | Your games list, slot names, chosen options, Archipelago folder, last save folder |
+| `settings.json` | Your games list, setups, slot names, chosen options, Archipelago folder, last save folder and room |
 | `games_sheet_cache.json` | Cached copy of the community games list (refreshed every 24 hours, or with **Refresh list**) |
+| `names_builtin.json`, `names\` | Item and location names for the suggestions (refreshed weekly / when a game's APWorld changes) |
+| `update_check.json` | The last check for APWorld updates (at most every 12 hours) |
 | `apworld_backups\` | APWorlds that were replaced or uninstalled. Nothing is deleted; it's moved here |
 | `multiworld\players\` | YAMLs collected for hosting |
 | `multiworld\output\` | Generated multiworld `.zip` files |
@@ -87,7 +115,9 @@ Shoreline.exe
  ├─ app.py      opens a window (pywebview → Edge WebView2) showing index.html, and gives the
  │              page everything: game forms, files, Archipelago, installs, hosting
  ├─ core.py     settings, finding Archipelago, running its generator, hosting helpers
- ├─ worlds.py   the community games sheet, installed APWorlds, GitHub downloads, ROM checks
+ ├─ worlds.py   the community games sheet, installed APWorlds, GitHub downloads, ROM checks,
+ │              update checks
+ ├─ item_names.py  item and location names for the suggestions
  └─ auto_forms.py  turns Archipelago's template YAMLs into option forms, and lays the
                    hand-made games over them
 index.html      the whole interface, and the only place the YAML text is written (JavaScript)
@@ -118,6 +148,13 @@ games.json      the hand-made text for 9 games + the glossary
   which release and file it found, and only downloads after you confirm. It warns you if the game
   needs a newer Archipelago than yours.
 - **ROM needed?** answers come from `rom_needs.json`, made by `update_rom_list.py`.
+- **Item and location names** for games built into Archipelago come from archipelago.gg's public
+  list (fetched in the background at startup, at most once a week). For installed community games
+  that don't need a ROM, Shoreline makes a quick test game in a temporary folder and reads the names
+  from its spoiler log. It never does this for ROM games, because their output asks for the ROM.
+  Lists from a test game can miss a few names, so only complete lists flag unknown names.
+- **Opening a YAML** is read with PyYAML (`yaml.safe_load`) in Python, then matched to the form in
+  the page.
 
 ---
 
@@ -130,10 +167,10 @@ All code lives in `source\`. The main folder holds only what you use.
 - **Python 3.12** (on this PC: `%LOCALAPPDATA%\Programs\Python\Python312\python.exe`, which isn't on PATH)
 - Python packages:
   ```
-  python -m pip install pywebview pyinstaller pillow
+  python -m pip install pywebview pyyaml pyinstaller pillow
   ```
-  (`pywebview` runs the window, `pyinstaller` packs the .exe, and `pillow` is only used by
-  `make_logo.py`.) Everything else is from Python's standard library.
+  (`pywebview` runs the window, `pyyaml` reads YAML files, `pyinstaller` packs the .exe, and
+  `pillow` is only used by `make_logo.py`.) Everything else is from Python's standard library.
 - Microsoft Edge (comes with Windows). Only needed by `make_logo.py` to draw the icon.
 
 ### Commands (run from `source\`)
@@ -143,6 +180,7 @@ All code lives in `source\`. The main folder holds only what you use.
 | `python build.py` | Checks `games.json` for mistakes, updates `index.html`, then builds `Shoreline.exe` in the main folder |
 | `python build.py --html` | Same, but skips the .exe (fast; then try it with `python app.py`) |
 | `python app.py` | Runs the app straight from source, without building |
+| `python new_game.py "Game Name"` | Drafts a hand-made entry for a game in `games.json` from Archipelago's options (see below). Add `--templates` to ask Archipelago to rewrite its templates first |
 | `python make_logo.py` | Redraws `logo.svg` and `logo.ico`. Run `build.py` afterwards |
 | `python update_rom_list.py` | Rechecks which games need a ROM and saves `rom_needs.json` (about 800 GitHub requests; uses `GITHUB_TOKEN` or a `gh` login if available). Add `--core-only` to check only the games built into Archipelago |
 
@@ -155,13 +193,22 @@ All code lives in `source\`. The main folder holds only what you use.
 |---|---|
 | `index.html` | The interface (HTML/CSS/JS) |
 | `games.json` | Hand-made labels and help for 9 games, and the glossary |
-| `app.py`, `core.py`, `worlds.py`, `auto_forms.py` | The app (see "How it works") |
+| `app.py`, `core.py`, `worlds.py`, `item_names.py`, `auto_forms.py` | The app (see "How it works") |
+| `new_game.py` | Drafts a hand-made game entry |
 | `build.py` | Build script |
 | `make_logo.py`, `logo.svg`, `logo.ico` | The logo |
 | `update_rom_list.py`, `rom_needs.json` | The "ROM needed?" data |
 | `fonts\` | Lexend Deca and Londrina Solid (SIL Open Font License, see `OFL-*.txt`) |
 
 ### Editing a hand-made game (`games.json`)
+
+To add a game, run `python new_game.py "Game Name"` (Archipelago's name for the game). It
+writes a draft entry with every option, using Archipelago's own labels and descriptions, in
+alphabetical order. Then:
+1. Rewrite the labels and help in plain English.
+2. Arrange the groups.
+3. Remove `"advanced": true` from the groups everyone should see. The draft starts with every
+   group marked advanced, so its YAML stays small until you decide.
 
 Because the installed game's own option list always wins on names, choices, limits and defaults,
 `games.json` mainly needs good **labels, help, order and groups**. Choices and defaults written
