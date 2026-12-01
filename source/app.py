@@ -42,12 +42,13 @@ class Api:
     its own thread, so slow ones (installing, generating) don't freeze the window.
     (Names starting with _ are private: pywebview doesn't show them to the page.)"""
 
-    def __init__(self, library, glossary=()):
+    def __init__(self, library, glossary=(), retired=None):
         self._settings = load_settings()
         self._lock = threading.Lock()
         self._window = None
         self._library = library                          # the hand-made forms (games.json)
         self._glossary = list(glossary)
+        self._move_retired(retired or {})
         self._by_name = {g["game"].lower(): g["id"] for g in library}
         self._rom_list = worlds.load_rom_list(find_data_file("rom_needs.json") or "")
         self._rows, self._when, self._curated = None, 0, {}
@@ -59,6 +60,28 @@ class Api:
         self._output = os.path.join(SETTINGS_DIR, "multiworld", "output")
 
     # ------------------------------------------------------------ helpers
+    def _move_retired(self, retired):
+        """Hand-made games that were taken out of games.json ("retired": {id: game}) become regular games
+        ("auto:<game>"): their saved options, slot names and setups move along, so nothing is lost."""
+        s, changed = self._settings, False
+        for old, game in retired.items():
+            new = f"auto:{game}"
+            for k in ("values", "names", "setups"):
+                d = s.get(k)
+                if isinstance(d, dict) and old in d:
+                    d.setdefault(new, d[old])
+                    del d[old]
+                    changed = True
+            games = s.get("my_games", [])
+            if old in games:
+                s["my_games"] = list(dict.fromkeys(new if g == old else g for g in games))
+                changed = True
+            if s.get("last") == old:
+                s["last"] = new
+                changed = True
+        if changed:
+            self._save()
+
     def _save(self):
         with self._lock:
             save_settings(self._settings)
@@ -683,7 +706,7 @@ def main():
     page = find_data_file("index.html")
     with open(find_data_file("games.json"), encoding="utf-8") as f:
         data = json.load(f)
-    api = Api(data["games"], data.get("glossary", []))
+    api = Api(data["games"], data.get("glossary", []), data.get("retired", {}))
     window = webview.create_window(APP_NAME, url=page, js_api=api, width=1260, height=820, min_size=(900, 560),
                                    maximized=True, text_select=True, background_color="#3fab41")
     api._window = window

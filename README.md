@@ -29,10 +29,9 @@ It's a Windows app: one file, `Shoreline.exe`, with nothing to install.
 
 1. **Add a game.** The list on the left ("My games") starts empty. Press the yellow
    **+ Add a game** button and search for your game.
-   - 9 games (Balatro, Bloons TD6, Hollow Knight, Hollow Knight: Silksong, Majora's Mask
-     Recompiled, Metroid Fusion, Metroid: Zero Mission, Ocarina of Time, Super Metroid) have
-     hand-written labels and plain-English help on every option.
-   - Any other game gets a form built automatically from Archipelago's own option list.
+   - Every game gets its form from Archipelago's own option list.
+   - Some games also have hand-written labels and plain-English help on every option (see
+     "Editing a hand-made game" below to add your own).
    - Games that need an extra APWorld can be installed from the search window, which downloads it
      from the game's GitHub release after you confirm. When an installed APWorld has a newer
      release, the list marks it with **· update**, and **Update APWorld** installs it.
@@ -123,7 +122,7 @@ Shoreline.exe
  └─ auto_forms.py  turns Archipelago's template YAMLs into option forms, and lays the
                    hand-made games over them
 index.html      the whole interface, and the only place the YAML text is written (JavaScript)
-games.json      the hand-made text for 9 games + the glossary
+games.json      the hand-made text for some games + the glossary
 ```
 
 - **The page asks the app for everything** through `pywebview.api.<name>(...)`. It can't run on
@@ -144,8 +143,8 @@ games.json      the hand-made text for 9 games + the glossary
   - If the game isn't installed in Archipelago, the hand-made form is used as written.
 - **The games list** is the community "Playable Worlds" Google Sheet, read through its
   Excel export because the CSV export loses the link addresses. The sheet's game names don't always
-  match Archipelago's names, so `worlds.py` matches them up loosely ("Majora's Mask
-  Recompiled" ↔ "Majora's Mask", Roman numerals, and so on).
+  match Archipelago's names, so `worlds.py` matches them up loosely (extra words like
+  "Recompiled" or "Remastered", Roman numerals, and so on).
 - **Installing** finds the `.apworld` in the GitHub release the sheet links to, shows you
   which release and file it found, and only downloads after you confirm. It warns you if the game
   needs a newer Archipelago than yours.
@@ -194,7 +193,7 @@ All code lives in `source\`. The main folder holds only what you use.
 | File | Purpose |
 |---|---|
 | `index.html` | The interface (HTML/CSS/JS) |
-| `games.json` | Hand-made labels and help for 9 games, and the glossary |
+| `games.json` | Hand-made labels and help for some games, and the glossary |
 | `app.py`, `core.py`, `worlds.py`, `item_names.py`, `auto_forms.py` | The app (see "How it works") |
 | `new_game.py` | Drafts a hand-made game entry |
 | `build.py` | Build script |
@@ -227,6 +226,10 @@ Each game has `groups` of `fields`. Field types:
 - `numbers`: several named numbers
 - `text`
 - `rgb`
+
+To remove a hand-made game, delete its entry and add its id to `"retired"` at the top
+(`"id": "Archipelago's game name"`). People's saved settings for it then move to the regular form
+of that game.
 
 `def` is the default. `show_if` hides a field unless another field has a certain value. Groups
 with `"advanced": true` only write options you changed. `build.py` refuses to build if it finds a
