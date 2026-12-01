@@ -16,6 +16,7 @@ import time
 import webbrowser
 
 import webview
+import yaml
 
 import auto_forms
 import worlds
@@ -85,11 +86,11 @@ class Api:
     def get_state(self):
         s = self._settings
         return {"my_games": s.get("my_games", []), "names": s.get("names", {}), "values": s.get("values", {}),
-                "last": s.get("last"), "ap_folder": self._ap_folder()}
+                "last": s.get("last"), "setups": s.get("setups", {}), "ap_folder": self._ap_folder()}
 
     def save_state(self, state):
         with self._lock:
-            for k in ("my_games", "names", "values", "last"):
+            for k in ("my_games", "names", "values", "last", "setups"):
                 if k in state:
                     self._settings[k] = state[k]
             save_settings(self._settings)
@@ -178,6 +179,52 @@ class Api:
         self._settings["save_dir"] = os.path.dirname(path)
         self._save()
         return os.path.basename(path)
+
+    def open_yaml(self):
+        """Pick a YAML file and read it. Returns {file, name, game, gid, options, notes}, {error}, or None."""
+        path = _path(self._window.create_file_dialog(webview.FileDialog.OPEN, directory=self._settings.get("save_dir") or "",
+                                                     file_types=("YAML files (*.yaml;*.yml)", "All files (*.*)")))
+        return self._read_yaml(path) if path else None
+
+    def _read_yaml(self, path):
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                docs = [d for d in yaml.safe_load_all(f) if d is not None]
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+            return {"error": f"Couldn't read that file:\n{e}"}
+        if not docs or not isinstance(docs[0], dict):
+            return {"error": "That file doesn't look like an Archipelago YAML."}
+        doc, notes = docs[0], []
+        if len(docs) > 1:
+            notes.append(f"The file holds {len(docs)} players; only the first ({doc.get('name', '?')}) was opened.")
+        game = doc.get("game")
+        if isinstance(game, dict):  # a random pick between games: open the likeliest one that has options
+            odds = sorted(((w, g) for g, w in game.items() if isinstance(w, (int, float)) and w > 0 and g in doc),
+                          key=lambda t: -t[0])
+            if not odds:
+                return {"error": "This YAML doesn't say which game it's for."}
+            if len(odds) > 1:
+                notes.append("It picks a random game from " + ", ".join(str(g) for _, g in odds) + f"; {odds[0][1]} was opened.")
+            game = odds[0][1]
+        if not isinstance(game, str) or not game:
+            return {"error": "This YAML doesn't say which game it's for."}
+        section = doc.get(game)
+        gid = self._by_name.get(game.lower())
+        if not gid:
+            if game not in auto_forms.template_index(self._ap_folder()):
+                return {"error": f"This YAML is for {game}, which isn't installed in your Archipelago.\n\n"
+                                 "Add the game with + Add a game first, then open the YAML again."}
+            gid = self._id_for_game(game)
+        for k in ("triggers", "linked_options", "requires"):
+            if k in doc or (isinstance(section, dict) and k in section):
+                notes.append(f"Shoreline can't edit '{k}', so it was left out.")
+        if isinstance(section, dict):
+            section = {k: v for k, v in section.items() if k not in ("triggers", "linked_options", "requires")}
+        name = doc.get("name")
+        # YAML can hold things JSON can't (dates, true/false as keys...): turn them into plain text.
+        options = json.loads(json.dumps(section if isinstance(section, dict) else {}, default=str))
+        return {"file": os.path.basename(path), "name": "" if name is None else str(name), "game": game, "gid": gid,
+                "options": options, "notes": notes}
 
     def open_url(self, url):
         if str(url).startswith(("https://", "http://")):

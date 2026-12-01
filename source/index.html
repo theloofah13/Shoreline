@@ -175,6 +175,20 @@
   .num small { color: var(--muted); }
   .num input.changed { background: var(--yellow); font-weight: 700; }
 
+  /* weighted random: a number per choice */
+  .weights { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 14px;
+    background: rgba(0,0,0,.15); border-radius: 4px; padding: 8px 10px; animation: rowin .25s ease-out both; }
+  .weights[hidden] { display: none; }
+  .weights .sub { grid-column: 1 / -1; margin: 0 0 2px; font-size: 13px; }
+  .weights .pct { display: inline-block; width: 3.2em; text-align: right; color: var(--muted); }
+  /* setups: several named sets of options per game */
+  .setup-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 4px 0 8px; font-size: 14px; }
+  .setup-row > span:first-child { font-weight: 400; }
+  .setup-row .dd { min-width: 180px; }
+  .setup-row [hidden] { display: none; }
+  #ask-input { width: 100%; margin: -6px 0 14px; }
+  #ask-input[hidden] { display: none; }
+
   .adv-head { margin: 6px 0 8px; color: var(--muted); font-size: 14px; }
   .tag { display: inline-block; font: 500 11px/1.6 var(--body); letter-spacing: .7px; text-transform: uppercase;
     color: #000; background: var(--yellow); border-radius: 3px; padding: 0 7px; margin-left: 8px; vertical-align: .45em;
@@ -269,7 +283,8 @@
 </svg><!--END_LOGO--></div>
   <h1>Shore<span>line</span></h1>
   <p>A YAML maker for Archipelago: add your games, set your options, save your YAML.</p>
-  <div class="top-actions"><button class="btn secondary" id="host-open">Host a game</button></div>
+  <div class="top-actions"><button class="btn secondary" id="open-yaml">Open a YAML</button>
+    <button class="btn secondary" id="host-open">Host a game</button></div>
 </header>
 <div class="intro">
   <details class="glossary" id="glossary"><summary>New to Archipelago? Read this first</summary><dl id="glossary-list"></dl>
@@ -377,6 +392,7 @@
 <div class="modal" id="askm" hidden>
   <div class="card" style="width:min(560px,100%)" role="alertdialog" aria-modal="true" aria-describedby="ask-text">
     <p id="ask-text" style="white-space:pre-line;margin:0 0 16px"></p>
+    <input type="text" id="ask-input" maxlength="40" hidden>
     <div class="btns" style="justify-content:flex-end">
       <button class="btn secondary" id="ask-no">Cancel</button><button class="btn" id="ask-yes">OK</button></div>
   </div>
@@ -434,11 +450,30 @@ function ask(message, yes = "OK", no = "Cancel") {
   });
 }
 const tell = message => ask(message, "OK", null);
+// askText("Name?", "Main") -> the text typed, or null if cancelled or left empty.
+function askText(message, value = "", yes = "OK") {
+  const inp = $("ask-input");
+  inp.hidden = false; inp.value = value;
+  const answer = ask(message, yes).then(ok => { inp.hidden = true; const v = inp.value.trim(); return ok && v ? v : null; });
+  inp.focus(); inp.select();
+  return answer;
+}
+$("ask-input").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("ask-yes").click(); } };
 
 /* ------------------------------------------------------------------ saved state
-   { my_games: [ids], names: {id: slot name}, values: {id: options}, last: id }
-   Kept in settings.json by the app. */
-let state = { my_games: [], names: {}, values: {}, last: null };
+   { my_games: [ids], names: {id: slot name}, values: {id: options}, last: id,
+     setups: {id: {active: setup name, saved: {setup name: {name: slot name, values}}}} }
+   names/values hold the setup being edited; setups keeps every named setup. Kept in settings.json. */
+let state = { my_games: [], names: {}, values: {}, last: null, setups: {} };
+
+// A game's setups. Games from before setups existed start with one, "Main", holding what they had.
+function setupsOf(id) {
+  if (!state.setups[id]) {
+    state.setups[id] = { active: "Main", saved: {} };
+    if (state.values[id]) state.setups[id].saved.Main = { name: state.names[id] || "", values: state.values[id] };
+  }
+  return state.setups[id];
+}
 
 async function loadState() {
   return { ...state, ...(await api.get_state()) };
@@ -448,11 +483,13 @@ function persist() {
   if (current) {
     state.values[current.id] = values;
     if ($("pname")) state.names[current.id] = $("pname").value;
+    const su = setupsOf(current.id);
+    su.saved[su.active] = { name: state.names[current.id] || "", values };
   }
   state.last = current ? current.id : null;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const s = { my_games: state.my_games, names: state.names, values: state.values, last: state.last };
+    const s = { my_games: state.my_games, names: state.names, values: state.values, last: state.last, setups: state.setups };
     api.save_state(s);
   }, 150);
 }
@@ -469,9 +506,14 @@ const isDefault = (f, v) => f.type === "numbers" ? f.entries.every(([n, d]) => v
 const RANDOM_RANGE = /^random-range-(\d+)-(\d+)$/;
 const RANDOM_WORDS = ["random", "random-low", "random-high"];
 const isRandom = v => typeof v === "string" && (RANDOM_WORDS.includes(v) || RANDOM_RANGE.test(v));
+// Weighted random: { w: [[value, weight], ...] }. Archipelago picks one value, using the weights as odds.
+const isWeighted = v => !!v && typeof v === "object" && !Array.isArray(v) && Array.isArray(v.w);
+const rolls = v => isRandom(v) || isWeighted(v);  // decided when the game is made
+const WEIGHTED = "__weighted__";
 // Choices whose values are lists (e.g. Balatro's goal stake) can't be randomized by Archipelago.
 const canRandom = f => f.type === "toggle" || f.type === "range" ||
   (f.type === "choice" && f.options.every(o => !Array.isArray(o[0])));
+const canWeight = f => f.type === "choice" && canRandom(f);
 function validRandom(f, v) {
   if (!canRandom(f) || !isRandom(v)) return false;
   if (f.type !== "range") return v === "random";
@@ -484,7 +526,10 @@ function cleanValue(f, v) {
   if (validRandom(f, v)) return v;
   switch (f.type) {
     case "range": return (Number.isInteger(v) && v >= f.min && v <= f.max) || (f.specials || []).some(s => s[0] === v) ? v : d;
-    case "choice": return f.options.some(o => same(o[0], v)) ? v : d;
+    case "choice":
+      if (isWeighted(v)) return canWeight(f) && v.w.length && v.w.some(p => p[1] > 0) &&
+        v.w.every(([x, n]) => Number.isInteger(n) && n >= 0 && f.options.some(o => same(o[0], x))) ? v : d;
+      return f.options.some(o => same(o[0], v)) ? v : d;
     case "toggle": return typeof v === "boolean" ? v : d;
     case "multi": return Array.isArray(v) && v.every(x => f.options.includes(x)) ? v : d;
     case "text_list": case "text_counts": case "text": return typeof v === "string" ? v : d;
@@ -677,7 +722,12 @@ function renderForm() {
       <button class="btn secondary" id="remove">Remove</button></div>
     <div class="name-row"><label for="pname">Player name</label>
       <input type="text" id="pname" maxlength="16" placeholder="Your slot name" value="${esc(state.names[current.id] || "")}"></div>
-    <div class="err" id="nameerr"></div>`;
+    <div class="err" id="nameerr"></div>
+    <div class="setup-row"><span>Setup</span><span id="setup-dd"></span>
+      <button class="linkish" id="setup-new">Save as new setup…</button>
+      <button class="linkish" id="setup-rename">Rename</button>
+      <button class="linkish" id="setup-del">Delete</button></div>`;
+  renderSetupBar();
   $("pname").oninput = update;
   $("remove").onclick = async () => {
     const id = current.id;
@@ -714,6 +764,61 @@ function renderForm() {
   }
 }
 
+/* ------------------------------------------------------------------ setups
+   Several named sets of options (and slot names) per game, e.g. "Chill run" and "Race". */
+function renderSetupBar() {
+  const id = current.id, su = setupsOf(id);
+  if (!su.saved[su.active]) su.saved[su.active] = { name: state.names[id] || "", values };
+  const names = Object.keys(su.saved);
+  $("setup-dd").replaceChildren(makeSelect(names.map(n => [n, n]), su.active, useSetup, { label: "Setup", small: true }));
+  $("setup-del").hidden = names.length < 2;
+  $("setup-new").onclick = async () => {
+    const n = await askText("Name the new setup. It starts as a copy of this one.", uniqueSetup(su, su.active), "Create");
+    if (!n) return;
+    if (su.saved[n]) { await tell(`There's already a setup called "${n}".`); return; }
+    persist();
+    su.saved[n] = { name: $("pname").value, values: structuredClone(values) };
+    await useSetup(n);
+    setStatus(`New setup "${n}"`, "muted");
+  };
+  $("setup-rename").onclick = async () => {
+    const n = await askText("New name for this setup:", su.active, "Rename");
+    if (!n || n === su.active) return;
+    if (su.saved[n]) { await tell(`There's already a setup called "${n}".`); return; }
+    su.saved[n] = su.saved[su.active];
+    delete su.saved[su.active];
+    su.active = n;
+    persist();
+    renderSetupBar();
+  };
+  $("setup-del").onclick = async () => {
+    if (!(await ask(`Delete the setup "${su.active}"?`, "Delete"))) return;
+    delete su.saved[su.active];
+    su.active = Object.keys(su.saved)[0];
+    current = null;  // nothing to save: the setup is gone
+    await openSetup(id);
+  };
+}
+function uniqueSetup(su, base) {
+  let n = 2;
+  while (su.saved[`${base} (${n})`]) n++;
+  return `${base} (${n})`;
+}
+// Switch the open game to another of its setups.
+async function useSetup(name) {
+  persist();
+  const id = current.id;
+  setupsOf(id).active = name;
+  current = null;  // already saved above; don't save it again into the new setup
+  await openSetup(id);
+}
+async function openSetup(id) {
+  const su = setupsOf(id), s = su.saved[su.active] || { name: "", values: {} };
+  state.values[id] = structuredClone(s.values);
+  state.names[id] = s.name;
+  await pick(id);
+}
+
 function renderField(fld) {
   const row = document.createElement("div");
   row.className = "opt"; row.dataset.key = fld.key;
@@ -727,8 +832,34 @@ function renderField(fld) {
     // Add a "Random" choice unless the game already has one (e.g. Silksong's starting crest).
     const opts = fld.options.map(o => [o[0], o[1]]);
     if (canRandom(fld) && !opts.some(o => o[0] === "random")) opts.push(["random", "🎲 Random"]);
-    row.innerHTML = `<span class="label">${esc(fld.label)}</span>${help}`;
-    row.insertBefore(makeSelect(opts, v, val => set(fld.key, val), { label: fld.label }), row.children[1] || null);
+    if (canWeight(fld)) opts.push([WEIGHTED, "🎲 Weighted random…"]);
+    row.innerHTML = `<span class="label">${esc(fld.label)}</span>${help}<div class="weights" hidden></div>`;
+    const wbox = row.querySelector(".weights");
+    const showWeights = () => {
+      const cur = values[fld.key];
+      wbox.hidden = !isWeighted(cur);
+      if (wbox.hidden) return;
+      const weightOf = val => (cur.w.find(p => same(p[0], val)) || [0, 0])[1];
+      const total = cur.w.reduce((a, p) => a + p[1], 0);
+      wbox.innerHTML = `<p class="sub">Higher number = more likely. 0 rules a choice out.</p>` +
+        fld.options.map(([val, text], i) => `<label class="num"><span>${esc(text)}</span><span>
+          <input type="number" min="0" max="1000" value="${weightOf(val)}" data-i="${i}" aria-label="${esc(text)} weight">
+          <small class="pct">${total ? Math.round(weightOf(val) * 100 / total) : 0}%</small></span></label>`).join("");
+      wbox.querySelectorAll("input").forEach(inp => inp.onchange = () => {
+        const w = fld.options.map(([val]) => [val, weightOf(val)]);
+        w[+inp.dataset.i][1] = Math.max(0, Math.min(1000, Math.round(+inp.value) || 0));
+        if (!w.some(p => p[1] > 0)) w[+inp.dataset.i][1] = 1;  // something has to be possible
+        set(fld.key, { w });
+        showWeights();
+      });
+    };
+    const pickChoice = val => {
+      // Weighted starts with every choice equally likely.
+      set(fld.key, val === WEIGHTED ? { w: fld.options.map(o => [o[0], 50]) } : val);
+      showWeights();
+    };
+    row.insertBefore(makeSelect(opts, isWeighted(v) ? WEIGHTED : v, pickChoice, { label: fld.label }), row.children[1] || null);
+    showWeights();
   } else if (fld.type === "toggle") {
     const rnd = v === "random";
     row.innerHTML = `${lab}<div class="toggle-wrap">
@@ -837,7 +968,7 @@ function set(key, val) { values[key] = val; update(); }
 // show_if is a list of {key, eq} / {key, ne}; the field shows if ANY of them match.
 // A randomized parent might land on any value, so its dependent options stay visible.
 function visible(fld) {
-  return !fld.show_if || fld.show_if.some(c => isRandom(values[c.key]) ||
+  return !fld.show_if || fld.show_if.some(c => rolls(values[c.key]) ||
     ("eq" in c ? same(values[c.key], c.eq) : !same(values[c.key], c.ne)));
 }
 
@@ -911,6 +1042,7 @@ function fieldYaml(f, v) {
     return changed.length ? [`  ${f.key}:`, ...rows.map(([n]) => `    ${yScalar(n)}: ${v[n]}`)] : [];
   }
   if (f.type === "multi" && !v.length && f.min_one) v = f.def; // lists that can't be empty (e.g. playable stakes)
+  if (isWeighted(v)) return [`  ${f.key}:`, ...v.w.filter(p => p[1] > 0).map(([x, n]) => `    ${yScalar(x)}: ${n}`)];
   return [...Object.entries(f.also || {}).map(([k, extra]) => `  ${k}: ${yScalar(extra)}`), `  ${f.key}: ${yScalar(v)}`];
 }
 
@@ -975,6 +1107,101 @@ $("reset").onclick = () => {
   renderForm(); update();
   setStatus("Reset to defaults", "muted");
 };
+
+/* ------------------------------------------------------------------ open a YAML
+   Loads a YAML file (yours, a friend's, an old one) into a new setup of its game. */
+async function openYaml() {
+  const res = await api.open_yaml();
+  if (!res) return;
+  if (res.error) { await tell(res.error); return; }
+  const def = await gameDef(res.gid);
+  if (!def) { await tell(`Couldn't load the options for ${res.game}.`); return; }
+  const vals = defaults(def), notes = [...res.notes], used = new Set();
+  let count = 0;
+  for (const f of allFields(def)) {
+    if (!(f.key in res.options)) continue;
+    used.add(f.key);
+    const raw = res.options[f.key], v = fromYaml(f, raw, notes);
+    if (v !== undefined && same(cleanValue(f, v), v)) { vals[f.key] = v; count++; }
+    else notes.push(`${f.label}: couldn't use ${JSON.stringify(raw).slice(0, 80)}, so it's left at the default.`);
+  }
+  const unknown = Object.keys(res.options).filter(k => !used.has(k));
+  if (unknown.length) notes.push(`Not options of this game (left out): ${unknown.join(", ")}`);
+  // Into a setup of its own, named after the file, so nothing you already have is overwritten.
+  const id = res.gid;
+  persist();
+  if (!state.my_games.includes(id)) state.my_games.push(id);
+  const su = setupsOf(id), base = res.file.replace(/\.ya?ml$/i, "") || "Opened";
+  const name = su.saved[base] ? uniqueSetup(su, base) : base;
+  su.saved[name] = { name: res.name, values: vals };
+  su.active = name;
+  current = null;
+  await openSetup(id);
+  setStatus(`Opened ${res.file}: ${count} option${count === 1 ? "" : "s"} loaded into the setup "${name}".`);
+  if (notes.length) await tell(`Opened ${res.file} into the setup "${name}".\n\nA few things couldn't be loaded:\n• ` + notes.join("\n• "));
+}
+$("open-yaml").onclick = openYaml;
+
+// A value from a YAML file -> the form's value for this option (undefined if it can't be used).
+function fromYaml(f, raw, notes) {
+  const isMap = !!raw && typeof raw === "object" && !Array.isArray(raw);
+  const low = x => String(x).toLowerCase();
+  const optFor = x => { const o = f.options.find(o => same(o[0], x) || low(o[0]) === low(x)); return o ? o[0] : undefined; };
+  // {value: weight} -> [[value, weight]] for the weights above 0
+  const weights = m => Object.entries(m).filter(([, n]) => typeof n === "number" && n > 0).map(([x, n]) => [x, Math.round(n)]);
+  const single = (m, what) => {  // weights where the form has none: one value, or plain Random
+    const w = weights(m);
+    if (w.length === 1) return w[0][0];
+    if (w.length > 1) { notes.push(`${f.label}: the file gives ${what} odds; it's set to plain Random instead.`); return "random"; }
+    return undefined;
+  };
+  switch (f.type) {
+    case "choice": {
+      if (isMap) {
+        const w = weights(raw);
+        if (w.length === 1) return isRandom(low(w[0][0])) ? low(w[0][0]) : optFor(w[0][0]);
+        if (!canWeight(f) || !w.length || w.some(([x]) => optFor(x) === undefined)) return undefined;
+        return { w: f.options.map(o => [o[0], w.filter(([x]) => same(optFor(x), o[0])).reduce((a, p) => a + p[1], 0)]) };
+      }
+      return isRandom(low(raw)) ? low(raw) : optFor(raw);
+    }
+    case "toggle": {
+      const x = isMap ? single(raw, "on/off") : raw;
+      if (typeof x === "boolean" || x === undefined) return x;
+      if (["true", "on", "yes", "1"].includes(low(x))) return true;
+      if (["false", "off", "no", "0"].includes(low(x))) return false;
+      return low(x) === "random" ? "random" : undefined;
+    }
+    case "range": {
+      const x = isMap ? single(raw, "number") : raw;
+      if (typeof x === "number") return Math.round(x);
+      if (x === undefined) return x;
+      if (/^-?\d+$/.test(String(x))) return +x;
+      if (isRandom(low(x)) || (f.specials || []).some(p => p[0] === low(x))) return low(x);
+      return undefined;
+    }
+    case "multi": {
+      if (!Array.isArray(raw)) return undefined;
+      const picked = f.options.filter(o => raw.some(x => low(x) === low(o)));
+      if (picked.length < raw.length) notes.push(`${f.label}: some entries aren't known choices and were left out.`);
+      return picked;
+    }
+    case "text_list":
+      return Array.isArray(raw) ? raw.map(String).join("\n") : isMap ? Object.keys(raw).join("\n") : raw == null ? "" : String(raw);
+    case "text_counts":
+      return isMap ? Object.entries(raw).map(([k, n]) => n === 1 ? k : `${k}: ${n}`).join("\n")
+        : Array.isArray(raw) ? raw.map(String).join("\n") : raw == null ? "" : undefined;
+    case "numbers": {
+      if (!isMap) return undefined;
+      const known = Object.keys(raw).filter(k => f.entries.some(e => e[0] === k));
+      if (known.length < Object.keys(raw).length) notes.push(`${f.label}: some names aren't known and were left out.`);
+      return Object.fromEntries(f.entries.map(([n, d]) => [n, Number.isInteger(raw[n]) ? raw[n] : d]));
+    }
+    case "text": return raw == null ? undefined : String(raw);
+    case "rgb": return Array.isArray(raw) ? raw : undefined;
+  }
+  return undefined;
+}
 
 async function chooseFolder() {
   const res = await api.choose_ap_folder();
