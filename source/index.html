@@ -190,6 +190,10 @@
   .setup-row [hidden] { display: none; }
   #ask-input { width: 100%; margin: -6px 0 14px; }
   #ask-input[hidden] { display: none; }
+  /* a problem with what was typed (e.g. a setup name that's taken), right under the box */
+  .ask-err { display: inline-block; margin: -8px 0 14px; padding: 2px 10px; border-radius: 4px; background: #c0392b;
+    color: #fff; font-size: 13.5px; font-weight: 400; animation: fadein .2s ease-out; }
+  .ask-err:empty { display: none; }
 
   /* item / location name suggestions under a text box */
   .opt.names { position: relative; }
@@ -435,6 +439,7 @@
   <div class="card" style="width:min(560px,100%)" role="alertdialog" aria-modal="true" aria-describedby="ask-text">
     <p id="ask-text" style="white-space:pre-line;margin:0 0 16px"></p>
     <input type="text" id="ask-input" maxlength="40" hidden>
+    <div class="ask-err" id="ask-err" role="alert"></div>
     <div class="btns" style="justify-content:flex-end">
       <button class="btn secondary" id="ask-no">Cancel</button><button class="btn" id="ask-yes">OK</button></div>
   </div>
@@ -492,11 +497,27 @@ function ask(message, yes = "OK", no = "Cancel") {
   });
 }
 const tell = message => ask(message, "OK", null);
-// askText("Name?", "Main") -> the text typed, or null if cancelled or left empty.
-function askText(message, value = "", yes = "OK") {
-  const inp = $("ask-input");
+// askText("Name?", "Main", "Create", problem) -> the text typed, or null if cancelled.
+// problem(text) returns what's wrong with it ("" if nothing): it shows in red under the box, and
+// the button stays disabled until it's fixed.
+function askText(message, value = "", yes = "OK", problem = () => "") {
+  const inp = $("ask-input"), err = $("ask-err"), btn = $("ask-yes");
   inp.hidden = false; inp.value = value;
-  const answer = ask(message, yes).then(ok => { inp.hidden = true; const v = inp.value.trim(); return ok && v ? v : null; });
+  const answer = ask(message, yes).then(ok => {
+    inp.hidden = true; err.textContent = ""; btn.disabled = false; inp.oninput = null;
+    const v = inp.value.trim();
+    return ok && v ? v : null;
+  });
+  const go = btn.onclick;  // set by ask()
+  const check = () => {
+    const v = inp.value.trim(), msg = v ? problem(v) : "";
+    err.textContent = msg;
+    btn.disabled = !v || !!msg;
+    return !btn.disabled;
+  };
+  inp.oninput = check;
+  btn.onclick = () => { if (check()) go(); };
+  check();
   inp.focus(); inp.select();
   return answer;
 }
@@ -915,27 +936,25 @@ function renderSetupBar() {
   $("setup-del").hidden = names.length < 2;
   $("setup-blank").onclick = async () => {
     const n = await askText("Name the new setup. It starts with every option at its default; this one stays as it is.",
-      su.saved["New setup"] ? uniqueSetup(su, "New setup") : "New setup", "Create");
+      su.saved["New setup"] ? uniqueSetup(su, "New setup") : "New setup", "Create", n => setupNameProblem(su, n));
     if (!n) return;
-    if (su.saved[n]) { await tell(`There's already a setup called "${n}".`); return; }
     persist();
     su.saved[n] = { name: $("pname").value, values: {} };  // no saved values = every option at its default
     await useSetup(n);
     setStatus(`New setup "${n}", with every option at its default`, "muted");
   };
   $("setup-new").onclick = async () => {
-    const n = await askText("Name the copy. It starts with the same options as this setup.", uniqueSetup(su, su.active), "Create");
+    const n = await askText("Name the copy. It starts with the same options as this setup.", uniqueSetup(su, su.active),
+      "Create", n => setupNameProblem(su, n));
     if (!n) return;
-    if (su.saved[n]) { await tell(`There's already a setup called "${n}".`); return; }
     persist();
     su.saved[n] = { name: $("pname").value, values: structuredClone(values) };
     await useSetup(n);
     setStatus(`New setup "${n}"`, "muted");
   };
   $("setup-rename").onclick = async () => {
-    const n = await askText("New name for this setup:", su.active, "Rename");
+    const n = await askText("New name for this setup:", su.active, "Rename", n => setupNameProblem(su, n, su.active));
     if (!n || n === su.active) return;
-    if (su.saved[n]) { await tell(`There's already a setup called "${n}".`); return; }
     su.saved[n] = su.saved[su.active];
     delete su.saved[su.active];
     su.active = n;
@@ -949,6 +968,12 @@ function renderSetupBar() {
     current = null;  // nothing to save: the setup is gone
     await openSetup(id);
   };
+}
+// What's wrong with a name for a new or renamed setup ("" if nothing). Names only need to be
+// different within one game: each game keeps its own setups.
+function setupNameProblem(su, name, except = null) {
+  const taken = Object.keys(su.saved).find(k => k !== except && k.toLowerCase() === name.toLowerCase());
+  return taken !== undefined ? `${current.game} already has a setup called "${taken}". Pick another name.` : "";
 }
 function uniqueSetup(su, base) {
   let n = 2;
