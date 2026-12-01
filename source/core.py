@@ -1,0 +1,146 @@
+"""The app's non-interface pieces: where files live, settings, running Archipelago's generator,
+and the bits hosting needs. (The window is index.html; app.py connects the two.)"""
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+
+APP_NAME = "Shoreline"
+PORT = 38281  # Archipelago's standard server port
+UPLOAD_PAGE = "https://archipelago.gg/uploads"
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+# ---------------------------------------------------------------- paths
+
+
+def app_dir():
+    """Folder the .exe (or app.py) lives in."""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def find_data_file(name):
+    """A data file next to the .exe wins (so it can be updated without rebuilding), else the bundled copy."""
+    candidates = [os.path.join(app_dir(), name)]
+    if hasattr(sys, "_MEIPASS"):
+        candidates.append(os.path.join(sys._MEIPASS, name))
+    return next((p for p in candidates if os.path.isfile(p)), None)
+
+
+# ---------------------------------------------------------------- settings
+
+SETTINGS_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "ArchipelagoYamlMaker")
+SETTINGS_FILE = os.path.join(SETTINGS_DIR, "settings.json")
+
+
+def load_settings():
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            s = json.load(f)
+    except (OSError, ValueError):
+        s = {}
+    # Each game remembers its own slot name. Very old versions kept one name for every game:
+    # it goes to the game that was open last.
+    if "names" not in s:
+        old, last = s.pop("name", ""), s.get("last")
+        s["names"] = {last: old} if old and last else {}
+    return s
+
+
+def save_settings(data):
+    try:
+        os.makedirs(SETTINGS_DIR, exist_ok=True)
+        tmp = SETTINGS_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, SETTINGS_FILE)  # never leaves a half-written file behind
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------- Archipelago
+
+AP_GUESSES = [r"C:\ProgramData\Archipelago", os.path.expandvars(r"%LOCALAPPDATA%\Archipelago"),
+              r"C:\Program Files\Archipelago", r"C:\Archipelago"]
+
+
+def find_generator(folder):
+    if folder:
+        exe = os.path.join(folder, "ArchipelagoGenerate.exe")
+        if os.path.isfile(exe):
+            return exe
+    return None
+
+
+def run_generator(exe, yaml_text, file_name):
+    """Generate a throwaway 1-player game with this YAML. Returns (ok, log)."""
+    work = tempfile.mkdtemp(prefix="apyaml_")
+    try:
+        players = os.path.join(work, "players")
+        out = os.path.join(work, "out")
+        os.makedirs(players)
+        os.makedirs(out)
+        with open(os.path.join(players, file_name), "w", encoding="utf-8") as f:
+            f.write(yaml_text)
+        proc = subprocess.run(
+            [exe, "--player_files_path", players, "--outputpath", out, "--skip_output"],
+            cwd=os.path.dirname(exe), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=600, creationflags=NO_WINDOW,
+        )
+        return proc.returncode == 0, proc.stdout.decode("utf-8", errors="replace")
+    except subprocess.TimeoutExpired:
+        return False, "Generation took longer than 10 minutes and was stopped."
+    except OSError as e:
+        return False, f"Couldn't start the generator: {e}"
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def generator_error(log):
+    """The line of Archipelago's generator output that says what went wrong, or ''.
+    Option problems ("OptionError: ...") explain themselves best; then Exception lines."""
+    lines = log.splitlines()
+    for marker in ("OptionError:", "Exception:"):
+        for line in lines:
+            if marker in line and "reading settings" not in line and "Encountered" not in line:
+                return line.split(marker, 1)[1].strip()
+    return ""
+
+
+# ---------------------------------------------------------------- hosting
+
+TOP_KEY = re.compile(r"^(name|game):\s*(.+?)\s*(?:#.*)?$")
+
+
+def yaml_players(path):
+    """(slot names, games) in a YAML file, read in one pass (a file can hold several players)."""
+    found = {"name": [], "game": []}
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
+            for line in f:
+                m = TOP_KEY.match(line)
+                if m:
+                    v = m.group(2).strip()
+                    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                        v = v[1:-1].replace("''", "'")
+                    found[m.group(1)].append(v)
+    except OSError:
+        pass
+    return found["name"], found["game"]
+
+
+def local_ip():
+    """This PC's address on the home network (no data is sent anywhere)."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except OSError:
+        return None

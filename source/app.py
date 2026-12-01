@@ -1,0 +1,464 @@
+"""Shoreline, a YAML maker for Archipelago (desktop version).
+
+The window is index.html (the same page as the web version) shown with pywebview, which uses the
+Edge engine built into Windows. The page asks this file for everything a browser can't do itself:
+reading Archipelago's templates, installing APWorlds, saving files, checking YAMLs and hosting.
+
+Run with `python app.py`, or build the .exe with `python build.py`.
+"""
+import glob
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+import webbrowser
+
+import webview
+
+import auto_forms
+import worlds
+from core import (APP_NAME, AP_GUESSES, NO_WINDOW, PORT, SETTINGS_DIR, UPLOAD_PAGE, find_data_file, find_generator,
+                  generator_error, load_settings, local_ip, run_generator, save_settings, yaml_players)
+
+# The page recognises the desktop app by this, and then shows its desktop-only parts.
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Edg APYamlMakerDesktop"
+NETWORK_ERROR = ("Couldn't reach GitHub. Check your internet, or try again later (GitHub limits how often it can "
+                 "be asked without an account).")
+
+
+def _path(result):
+    """pywebview's dialogs return a path, a list of paths, or None."""
+    if not result:
+        return None
+    return result if isinstance(result, str) else result[0]
+
+
+class Api:
+    """Everything here can be called from the page as `pywebview.api.<name>(...)`. Each call runs on
+    its own thread, so slow ones (installing, generating) don't freeze the window.
+    (Names starting with _ are private: pywebview doesn't show them to the page.)"""
+
+    def __init__(self, library):
+        self._settings = load_settings()
+        self._lock = threading.Lock()
+        self._window = None
+        self._library = library                          # the hand-made forms (games.json)
+        self._by_name = {g["game"].lower(): g["id"] for g in library}
+        self._rom_list = worlds.load_rom_list(find_data_file("rom_needs.json") or "")
+        self._rows, self._when, self._curated = None, 0, {}
+        self._installed, self._answers, self._rom_scan = {}, {}, {}
+        self._found = {}                                  # sheet name -> (download info, folder) while installing
+        self._server = None
+        self._backups = os.path.join(SETTINGS_DIR, "apworld_backups")
+        self._players = os.path.join(SETTINGS_DIR, "multiworld", "players")
+        self._output = os.path.join(SETTINGS_DIR, "multiworld", "output")
+
+    # ------------------------------------------------------------ helpers
+    def _save(self):
+        with self._lock:
+            save_settings(self._settings)
+
+    def _js(self, fn, *args):
+        """Call a function in the page (e.g. to show progress while something slow runs)."""
+        try:
+            self._window.evaluate_js(f"{fn}(...{json.dumps(list(args))})")
+        except Exception:
+            pass
+
+    def _ap_folder(self):
+        folder = self._settings.get("ap_folder")
+        if find_generator(folder):
+            return folder
+        for guess in AP_GUESSES:
+            if find_generator(guess):
+                self._settings["ap_folder"] = guess
+                self._save()
+                return guess
+        return None
+
+    def _id_for_game(self, name):
+        """A hand-made form's id if we have one for this Archipelago game name, else 'auto:<name>'."""
+        return self._by_name.get(name.lower(), f"auto:{name}")
+
+    # ------------------------------------------------------------ the page's saved state
+    def get_state(self):
+        s = self._settings
+        return {"my_games": s.get("my_games", []), "names": s.get("names", {}), "values": s.get("values", {}),
+                "last": s.get("last"), "ap_folder": self._ap_folder()}
+
+    def save_state(self, state):
+        with self._lock:
+            for k in ("my_games", "names", "values", "last"):
+                if k in state:
+                    self._settings[k] = state[k]
+            save_settings(self._settings)
+
+    def get_form(self, gid):
+        """The options form for a game that has no hand-made one, built from Archipelago's template."""
+        if not str(gid).startswith("auto:"):
+            return None
+        path = auto_forms.template_index(self._ap_folder()).get(gid[5:])
+        if not path:
+            return None
+        try:
+            game = auto_forms.parse_template(path, gid)
+        except Exception:
+            return None
+        game["note"] = self._settings.get("auto_notes", {}).get(gid, "Built into Archipelago, so no extra APWorld is needed.")
+        return game
+
+    # ------------------------------------------------------------ files and folders
+    def choose_ap_folder(self):
+        folder = _path(self._window.create_file_dialog(webview.FileDialog.FOLDER))
+        if not folder:
+            return {"folder": None}
+        if not find_generator(folder):
+            return {"folder": None, "error": "That folder doesn't have ArchipelagoGenerate.exe in it."}
+        self._settings["ap_folder"] = folder
+        self._save()
+        self._refresh_installed()
+        return {"folder": folder}
+
+    def save_yaml(self, file_name, text):
+        start = self._settings.get("save_dir") or os.path.join(os.path.expanduser("~"), "Desktop")
+        path = _path(self._window.create_file_dialog(webview.FileDialog.SAVE, directory=start, save_filename=file_name,
+                                                     file_types=("YAML files (*.yaml)", "All files (*.*)")))
+        if not path:
+            return None
+        if not os.path.splitext(path)[1]:
+            path += ".yaml"
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        self._settings["save_dir"] = os.path.dirname(path)
+        self._save()
+        return os.path.basename(path)
+
+    def open_url(self, url):
+        if str(url).startswith(("https://", "http://")):
+            webbrowser.open(url)
+
+    # ------------------------------------------------------------ checking a YAML
+    def check_yaml(self, text, file_name):
+        folder = self._ap_folder()
+        if not folder:
+            return {"kind": "need_folder"}
+        exe = find_generator(folder)
+        # Generation is random: restrictive settings can fail on one shuffle and work on the next.
+        # A FillError means the YAML itself was fine, so retry a few times before giving up.
+        for attempt in range(1, 4):
+            if attempt > 1:
+                self._js("setStatus", f"Unlucky shuffle, retrying ({attempt}/3)…")
+            ok, log = run_generator(exe, text, file_name)
+            if ok or "FillError" not in log:
+                break
+        if ok:
+            kind = "ok"
+        elif "FillError" in log:
+            kind = "fill"
+        elif "No world found to handle game" in log or "Unknown game" in log:
+            kind = "missing"
+        else:
+            kind = "error"
+        return {"kind": kind, "reason": generator_error(log)[:300], "log": log.strip()[-20000:]}
+
+    # ------------------------------------------------------------ the community games sheet
+    def sheet(self, force=False):
+        """Every game on the sheet, with what this PC has: [{n, s, c, a, l, d, g, p, o, x, r, have, id, gid}]."""
+        try:
+            rows, when = worlds.load_sheet(os.path.join(SETTINGS_DIR, "games_sheet_cache.json"), force=force)
+        except Exception:
+            if self._rows is None:
+                return {"error": "Couldn't load the games sheet. Check your internet and press Refresh."}
+            rows, when = self._rows, self._when
+        self._rows, self._when = rows, when
+        self._curated = worlds.curated_ids(rows, self._library)
+        self._refresh_installed()
+        idx = auto_forms.template_index(self._ap_folder())
+        return {"when": when, "games": [self._row(r, idx) for r in rows]}
+
+    def _refresh_installed(self):
+        self._installed = worlds.installed_worlds(self._ap_folder())
+        self._answers = {}
+
+    def _find_row(self, name):
+        return next((r for r in self._rows or [] if r["name"] == name), None)
+
+    def _installed_info(self, r):
+        """The installed APWorld for a sheet row: one we installed (remembered exactly), else a name match."""
+        remembered = self._settings.get("installed_from", {}).get(r["name"])
+        if remembered:
+            for info in self._installed.values():
+                if info["file"] == remembered:
+                    return info
+        return next((info for info in self._installed.values() if worlds.same_game(info["game"], r["name"])), None)
+
+    def _answers_for(self, r):
+        """(On your PC, ROM needed?) for a sheet row; worked out once per refresh."""
+        a = self._answers.get(r["name"])
+        if a is None:
+            core = r["pr"].lower() == "core"
+            info = None if core else self._installed_info(r)
+            have = "Built in" if core else \
+                ("Installed" + (f" (v{info['world_version']})" if info.get("world_version") else "")) if info else ""
+            rom = self._rom_list.get(r["name"])
+            if info:  # installed APWorlds are checked exactly
+                path = os.path.join(self._ap_folder() or "", "custom_worlds", info["file"])
+                try:
+                    key = (path, os.path.getmtime(path))
+                    if key not in self._rom_scan:
+                        self._rom_scan[key] = worlds.apworld_needs_rom(path)
+                    # a guide saying "you need a ROM" still counts (e.g. recompiled ports)
+                    rom = bool(self._rom_scan[key] or rom)
+                except OSError:
+                    pass
+            a = self._answers[r["name"]] = (have, rom, info)
+        return a
+
+    def _game_id(self, r, info, idx):
+        """The id this sheet row has (or would have) in my games, if its form can be made."""
+        if r["name"] in self._curated:
+            return self._curated[r["name"]]
+        if not (r["pr"].lower() == "core" or info):
+            return None
+        name = info["game"] if info and info.get("game") else worlds.best_match(r["name"], list(idx))
+        return self._id_for_game(name) if name else None
+
+    def _row(self, r, idx):
+        have, rom, info = self._answers_for(r)
+        return {"n": r["name"], "s": r["stability"], "c": r["pr"].lower() == "core", "a": r["adult"],
+                "l": r["links_text"], "d": r["download"], "g": r["guide"], "p": r["support"], "o": r["notes"],
+                "x": r["disclosures"], "r": rom, "have": have, "id": self._curated.get(r["name"]),
+                "gid": self._game_id(r, info, idx)}
+
+    # ------------------------------------------------------------ adding, installing, uninstalling
+    def add_game(self, name):
+        """Get a sheet game ready to add. Returns {gid} or {need_folder} / {install} / {error}."""
+        r = self._find_row(name)
+        if not r:
+            return {"error": "That game isn't on the list any more. Press Refresh."}
+        if r["name"] in self._curated:  # hand-made form: nothing else needed
+            return {"gid": self._curated[r["name"]]}
+        folder = self._ap_folder()
+        if not folder:
+            return {"need_folder": True}
+        core = r["pr"].lower() == "core"
+        info = None if core else self._answers_for(r)[2]
+        if not core and not info:
+            if "github.com" in r["download"]:
+                return {"install": True}
+            return {"error": "Download the APWorld from its page, put it in your custom_worlds folder, "
+                             "then press Add again."}
+        for attempt in range(2):
+            idx = auto_forms.template_index(folder)
+            arch = info["game"] if info and info.get("game") else worlds.best_match(r["name"], list(idx))
+            if arch and (self._id_for_game(arch) in self._by_name.values() or arch in idx):
+                gid = self._id_for_game(arch)
+                if gid.startswith("auto:") and not core:
+                    link = r["download"] or r["support"] or worlds.SHEET_PAGE
+                    self._settings.setdefault("auto_notes", {})[gid] = f"Needs the [{arch} APWorld]({link})."
+                    self._save()
+                return {"gid": gid, "name": arch}
+            if attempt == 0:  # Archipelago hasn't written this game's template yet: ask it to
+                self._js("setFinderStatus", "Getting this game's options from Archipelago… this can take a minute.")
+                try:
+                    auto_forms.generate_templates(folder)
+                except Exception as e:
+                    return {"error": f"Couldn't run Archipelago to read the game's options: {e}"}
+        return {"error": "Archipelago couldn't load this game, so its options can't be shown. It may need a newer "
+                         "version of Archipelago; check the game's setup guide."}
+
+    def prepare_install(self, name):
+        """Find the .apworld to download for a game. Returns what the page shows before asking to install."""
+        r = self._find_row(name)
+        folder = self._ap_folder()
+        if not r:
+            return {"error": "That game isn't on the list any more. Press Refresh."}
+        if not folder:
+            return {"need_folder": True}
+        try:
+            found = worlds.find_download(r["download"], r["name"])
+        except LookupError as e:
+            return {"error": {"not_github": "This link isn't a GitHub repository, so it can't be installed automatically.",
+                              "no_apworld": "I couldn't find an .apworld file in that repository's releases. Use "
+                                            "'Open download page' to get it by hand."}.get(str(e), NETWORK_ERROR)}
+        except Exception:
+            return {"error": NETWORK_ERROR}
+        self._found[name] = (found, folder)
+        return {"repo": found["repo"], "release": found["release"], "published": found["published"],
+                "prerelease": found["prerelease"], "assets": [[n, size] for n, _, size in found["assets"]],
+                "existing": [os.path.exists(os.path.join(folder, "custom_worlds", n)) for n, _, _ in found["assets"]]}
+
+    def install(self, name, index=0):
+        found, folder = self._found.pop(name, (None, None))
+        if not found:
+            return {"ok": False, "message": "Something went wrong; press the button again."}
+        file_name, url, _ = found["assets"][index]
+        try:
+            dest, backup = worlds.install_apworld(url, file_name, folder, self._backups)
+        except Exception as e:
+            return {"ok": False, "message": f"Install failed: {e}"}
+        info = worlds.apworld_info(dest)
+        self._settings.setdefault("installed_from", {})[name] = os.path.basename(dest)
+        self._save()
+        msg = f"Installed {os.path.basename(dest)}."
+        if info.get("game") and info["game"].lower() != name.lower():
+            msg += f" (Archipelago knows it as \"{info['game']}\".)"
+        need, have = worlds._version_tuple(info.get("minimum_ap_version")), worlds.ap_version(folder)
+        blocked = bool(need and have and need > have)
+        if blocked:
+            msg += (f"\n\nHeads up: this game needs Archipelago {'.'.join(map(str, need))} or newer, and you have "
+                    f"{'.'.join(map(str, have))}. Update Archipelago or it won't load.")
+        if backup:
+            msg += f"\n\nYour previous copy was backed up to:\n{backup}"
+        self._refresh_installed()
+        return {"ok": True, "message": msg, "blocked": blocked}
+
+    def uninstall(self, name):
+        """Move a game's .apworld out of custom_worlds (into the backup folder)."""
+        r = self._find_row(name)
+        folder = self._ap_folder()
+        info = self._answers_for(r)[2] if r and folder else None
+        if not info:
+            return {"ok": False, "message": "That game isn't installed."}
+        arch = info.get("game") or name
+        src = os.path.join(folder, "custom_worlds", info["file"])
+        os.makedirs(self._backups, exist_ok=True)
+        backup = os.path.join(self._backups, f"{time.strftime('%Y%m%d-%H%M%S')}_{info['file']}")
+        try:
+            shutil.move(src, backup)
+        except OSError as e:
+            return {"ok": False, "message": f"Couldn't uninstall: {e}\n\nIf Archipelago is open, close it and try again."}
+        # Its options template would otherwise linger and still offer the game.
+        template = auto_forms.template_index(folder).get(arch)
+        if template:
+            try:
+                os.remove(template)
+            except OSError:
+                pass
+        self._settings.get("installed_from", {}).pop(name, None)
+        self._save()
+        self._refresh_installed()
+        return {"ok": True, "gid": self._id_for_game(arch), "file": info["file"],
+                "message": f"Uninstalled {arch}. A backup copy is in:\n{backup}"}
+
+    # ------------------------------------------------------------ hosting
+    def _newest_game(self):
+        zips = glob.glob(os.path.join(self._output, "*.zip"))
+        return max(zips, key=os.path.getmtime) if zips else None
+
+    def _running(self):
+        return bool(self._server and self._server.poll() is None)
+
+    def host_state(self):
+        os.makedirs(self._players, exist_ok=True)
+        os.makedirs(self._output, exist_ok=True)
+        files = sorted(glob.glob(os.path.join(self._players, "*.yaml")) + glob.glob(os.path.join(self._players, "*.yml")))
+        players, seen, dupes = [], set(), set()
+        for path in files:
+            names, games = yaml_players(path)
+            for i, n in enumerate(names or ["(no name)"]):
+                players.append({"name": n, "game": games[i] if i < len(games) else "?", "file": os.path.basename(path)})
+                if n.lower() in seen:
+                    dupes.add(n)  # two players can't share a slot name
+                seen.add(n.lower())
+        game = self._newest_game()
+        running = self._running()
+        return {"players": players, "dupes": sorted(dupes), "files": [os.path.basename(p) for p in files],
+                "game_file": os.path.basename(game) if game else None, "running": running, "port": PORT,
+                "ip": local_ip() if running else None}
+
+    def host_add_mine(self, file_name, text):
+        os.makedirs(self._players, exist_ok=True)
+        with open(os.path.join(self._players, os.path.basename(file_name)), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        return self.host_state()
+
+    def host_add_files(self):
+        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True,
+                                                file_types=("YAML files (*.yaml;*.yml)", "All files (*.*)")) or []
+        os.makedirs(self._players, exist_ok=True)
+        for p in paths:
+            dest = os.path.join(self._players, os.path.basename(p))
+            if os.path.abspath(p) != os.path.abspath(dest):
+                shutil.copy2(p, dest)
+        return self.host_state()
+
+    def host_remove(self, files):
+        for f in files:
+            try:
+                os.remove(os.path.join(self._players, os.path.basename(f)))
+            except OSError:
+                pass
+        return self.host_state()
+
+    def host_open_folder(self):
+        os.makedirs(self._players, exist_ok=True)
+        os.startfile(self._players)
+
+    def host_generate(self):
+        exe = find_generator(self._ap_folder())
+        if not exe:
+            return {"need_folder": True}
+        try:
+            p = subprocess.run([exe, "--player_files_path", self._players, "--outputpath", self._output],
+                               cwd=os.path.dirname(exe), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, timeout=1800, creationflags=NO_WINDOW)
+            ok, log = p.returncode == 0, p.stdout.decode("utf-8", "replace")
+        except Exception as e:
+            ok, log = False, str(e)
+        if ok:
+            return {"ok": True, "message": f"Done! Game file: {os.path.basename(self._newest_game() or '')}"}
+        reason = generator_error(log) or next((l for l in reversed(log.splitlines()) if "Error" in l), "Unknown problem")
+        hint = " (Unlucky shuffle: just try again.)" if "FillError" in log else ""
+        return {"ok": False, "message": f"Couldn't generate: {reason[:300]}{hint}"}
+
+    def host_start(self):
+        game = self._newest_game()
+        exe = os.path.join(self._ap_folder() or "", "ArchipelagoServer.exe")
+        if not game:
+            return {"error": "Generate the game first."}
+        if not os.path.isfile(exe):
+            return {"error": "Couldn't find ArchipelagoServer.exe in your Archipelago folder."}
+        # the server gets its own window you can watch
+        self._server = subprocess.Popen([exe, game, "--port", str(PORT)], cwd=os.path.dirname(exe),
+                                        creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+        return self.host_state()
+
+    def host_stop(self):
+        if self._running():
+            self._server.terminate()
+        self._server = None
+        return self.host_state()
+
+    def host_upload(self):
+        webbrowser.open(UPLOAD_PAGE)
+        game = self._newest_game()
+        if game:
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(game)])
+
+    # ------------------------------------------------------------ closing
+    def _closing(self):
+        """Ask before closing while the server still runs (closing the app would stop it)."""
+        if self._running():
+            if not self._window.create_confirmation_dialog("Host a game", "The server is still running. Stop it and close?"):
+                return False
+            self.host_stop()
+        return True
+
+
+def main():
+    page = find_data_file("index.html")
+    with open(find_data_file("games.json"), encoding="utf-8") as f:
+        library = json.load(f)["games"]
+    api = Api(library)
+    window = webview.create_window(APP_NAME, url=page, js_api=api, width=1260, height=820, min_size=(900, 560),
+                                   maximized=True, text_select=True, background_color="#3fab41")
+    api._window = window
+    window.events.closing += api._closing
+    webview.start(http_server=True, user_agent=USER_AGENT)
+
+
+if __name__ == "__main__":
+    main()

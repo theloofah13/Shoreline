@@ -1,0 +1,9 @@
+# Built files: shared through GitHub Releases, not stored in the repo
+/Shoreline.exe
+/Shoreline (web version).html
+
+# Leftovers from building and running
+source/build/
+__pycache__/
+*.pyc
+*.spec
