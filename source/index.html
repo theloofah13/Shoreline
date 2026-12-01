@@ -189,6 +189,19 @@
   #ask-input { width: 100%; margin: -6px 0 14px; }
   #ask-input[hidden] { display: none; }
 
+  /* item / location name suggestions under a text box */
+  .opt.names { position: relative; }
+  .suggest { position: absolute; z-index: 25; margin: 2px 0 0; padding: 4px 0; list-style: none; min-width: 260px;
+    max-width: 90%; max-height: 230px; overflow: auto; background: #fff; color: #000; border: 1px solid #000; border-radius: 4px;
+    box-shadow: 0 8px 22px rgba(0,0,0,.35); font: 400 13.5px var(--body); animation: popin .18s var(--ease); }
+  .suggest[hidden] { display: none; }
+  .suggest li { padding: 4px 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .suggest li.hi { background: var(--yellow); }
+  .suggest li small { color: #666; margin-left: 6px; }
+  .names-hint { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); }
+  .names-hint.warn { color: #000; background: #f0de94; border-radius: 4px; padding: 2px 8px; justify-self: start; }
+  .names-hint:empty { display: none; }
+
   .adv-head { margin: 6px 0 8px; color: var(--muted); font-size: 14px; }
   .tag { display: inline-block; font: 500 11px/1.6 var(--body); letter-spacing: .7px; text-transform: uppercase;
     color: #000; background: var(--yellow); border-radius: 3px; padding: 0 7px; margin-left: 8px; vertical-align: .45em;
@@ -764,6 +777,104 @@ function renderForm() {
   }
 }
 
+/* ------------------------------------------------------------------ item and location names
+   Boxes that take item or location names suggest them as you type, and point out names the game
+   doesn't have. The app finds the names (names.py); some games have none, and the box works as before. */
+const NAME_KIND = { start_inventory: "items", start_inventory_from_pool: "items", local_items: "items",
+  non_local_items: "items", start_hints: "items", start_location_hints: "locations", exclude_locations: "locations",
+  priority_locations: "locations" };
+// Lists of names can contain groups ("Charms") too, except starting items, which must be single items.
+const GROUPS_OK = key => !key.startsWith("start_inventory");
+const nameLists = {};  // game id -> promise of {items, locations, item_groups, location_groups, complete}
+const namesFor = id => nameLists[id] ??= api.names(id).catch(() => ({}));
+
+function suggestNames(row, fld) {
+  const ta = row.querySelector("textarea"), kind = NAME_KIND[fld.key];
+  row.classList.add("names");
+  const hint = document.createElement("div"); hint.className = "names-hint";
+  const list = document.createElement("ul"); list.className = "suggest"; list.hidden = true; list.setAttribute("role", "listbox");
+  row.append(hint, list);
+  const gameId = current.id;
+  let names = null, all = [], known = null, shown = [], hi = 0;
+  const load = async () => {
+    if (names) return;
+    hint.textContent = "Looking up this game's names…";
+    const n = await namesFor(gameId);
+    if (!current || current.id !== gameId) return;
+    names = n || {};
+    const groups = GROUPS_OK(fld.key) ? (names[kind === "items" ? "item_groups" : "location_groups"] || []) : [];
+    all = [...(names[kind] || []).map(x => [x, ""]), ...groups.map(x => [x, "group"])];
+    known = names.complete ? new Set(all.map(a => a[0])) : null;
+    check();
+  };
+  // The line the cursor is on, and (for "Name: 2" boxes) the name part of it.
+  const lineAt = () => {
+    const t = ta.value, c = ta.selectionStart;
+    const start = t.lastIndexOf("\n", c - 1) + 1, endNl = t.indexOf("\n", c), end = endNl < 0 ? t.length : endNl;
+    const line = t.slice(start, end), m = line.match(/^(.*?)(\s*:\s*\d+\s*)?$/);
+    return { start, end, name: m[1], rest: m[2] || "" };
+  };
+  const close = () => { list.hidden = true; shown = []; };
+  const show = () => {
+    if (!all.length) { close(); return; }
+    const q = lineAt().name.trim().toLowerCase();
+    if (!q) { close(); return; }
+    const starts = [], has = [];
+    for (const a of all) {
+      const l = a[0].toLowerCase();
+      if (l === q) continue;
+      if (l.startsWith(q)) starts.push(a); else if (l.includes(q)) has.push(a);
+      if (starts.length >= 8) break;
+    }
+    shown = [...starts, ...has].slice(0, 8);
+    if (!shown.length) { close(); return; }
+    hi = 0;
+    list.innerHTML = shown.map(([n, tag], i) => `<li role="option" class="${i ? "" : "hi"}">${esc(n)}${tag ? `<small>${tag}</small>` : ""}</li>`).join("");
+    [...list.children].forEach((li, i) => li.onmousedown = e => { e.preventDefault(); accept(i); });
+    list.style.left = ta.offsetLeft + "px";
+    list.style.top = ta.offsetTop + ta.offsetHeight + "px";
+    list.hidden = false;
+  };
+  const accept = i => {
+    const { start, end, rest } = lineAt(), name = shown[i][0];
+    ta.value = ta.value.slice(0, start) + name + rest + ta.value.slice(end);
+    const caret = start + name.length + rest.length;
+    ta.setSelectionRange(caret, caret);
+    close();
+    set(fld.key, ta.value);
+    check();
+  };
+  // Names the game doesn't have (only when the list is complete, so it can be sure).
+  const check = () => {
+    if (!names) return;
+    hint.className = "names-hint";
+    if (!all.length) { hint.textContent = ""; return; }
+    if (!known) { hint.textContent = "Start typing for suggestions. (Some names may be missing from the list.)"; return; }
+    const bad = parseList(ta.value).map(l => l.replace(/\s*:\s*\d+\s*$/, "")).filter(n => !known.has(n));
+    if (bad.length) {
+      hint.className = "names-hint warn";
+      hint.textContent = `Not ${kind === "items" ? "an item" : "a location"} in this game (check spelling and capitals): ` +
+        [...new Set(bad)].slice(0, 5).join(", ") + (bad.length > 5 ? "…" : "");
+    } else hint.textContent = "Start typing for suggestions.";
+  };
+  let checkTimer;
+  ta.addEventListener("focus", load);
+  ta.addEventListener("input", () => { show(); clearTimeout(checkTimer); checkTimer = setTimeout(check, 400); });
+  ta.addEventListener("click", show);
+  ta.addEventListener("blur", () => setTimeout(close, 120));
+  ta.addEventListener("keydown", e => {
+    if (list.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      hi = Math.max(0, Math.min(shown.length - 1, hi + (e.key === "ArrowDown" ? 1 : -1)));
+      [...list.children].forEach((li, i) => li.classList.toggle("hi", i === hi));
+      list.children[hi].scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); accept(hi); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  });
+  if (ta.value.trim()) load();  // so a typo in a saved setup shows up straight away
+}
+
 /* ------------------------------------------------------------------ setups
    Several named sets of options (and slot names) per game, e.g. "Chill run" and "Race". */
 function renderSetupBar() {
@@ -898,6 +1009,7 @@ function renderField(fld) {
     row.innerHTML = `${lab}<span></span><textarea id="${id}" rows="3" spellcheck="false"
       placeholder="${esc(fld.placeholder || "")}">${esc(v)}</textarea>${help}`;
     row.querySelector("textarea").oninput = e => set(fld.key, e.target.value);
+    if (NAME_KIND[fld.key]) suggestNames(row, fld);
   } else if (fld.type === "numbers") {
     const cells = fld.entries.map(([name, d]) => `<label class="num"><span>${esc(name)} <small>(normally ${d})</small></span>
       <input type="number" min="${fld.min}" max="${fld.max}" value="${v[name]}" data-name="${esc(name)}"

@@ -19,6 +19,7 @@ import webview
 import yaml
 
 import auto_forms
+import names as item_names
 import worlds
 from core import (APP_NAME, AP_GUESSES, NO_WINDOW, PORT, SETTINGS_DIR, UPLOAD_PAGE, find_data_file, find_generator,
                   generator_error, load_settings, local_ip, run_generator, save_settings, yaml_players)
@@ -179,6 +180,31 @@ class Api:
         self._settings["save_dir"] = os.path.dirname(path)
         self._save()
         return os.path.basename(path)
+
+    def names(self, gid):
+        """Item and location names for a game's suggestions (see names.py), or {}."""
+        gid = str(gid)
+        game = next((g["game"] for g in self._library if g["id"] == gid), gid[5:] if gid.startswith("auto:") else None)
+        folder = self._ap_folder()
+        if not game:
+            return {}
+        if folder and not self._installed:
+            self._refresh_installed()
+        info = next((i for i in self._installed.values() if i.get("game") == game), None)
+        path = os.path.join(folder, "custom_worlds", info["file"]) if info and folder else None
+        needs_rom = True  # unless the APWorld's code shows otherwise: making a ROM game's output asks for the ROM
+        if path:
+            try:
+                key = (path, os.path.getmtime(path))
+                if key not in self._rom_scan:
+                    self._rom_scan[key] = worlds.apworld_needs_rom(path)
+                needs_rom = self._rom_scan[key] is not False  # unknown counts as "might"
+            except OSError:
+                pass
+        try:
+            return item_names.for_game(game, folder, path, needs_rom, SETTINGS_DIR)
+        except Exception:
+            return {}
 
     def open_yaml(self):
         """Pick a YAML file and read it. Returns {file, name, game, gid, options, notes}, {error}, or None."""
@@ -548,6 +574,7 @@ def main():
                                    maximized=True, text_select=True, background_color="#3fab41")
     api._window = window
     window.events.closing += api._closing
+    threading.Thread(target=item_names.prefetch, args=(SETTINGS_DIR,), daemon=True).start()
     webview.start(http_server=True)
 
 
