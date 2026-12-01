@@ -1,10 +1,11 @@
-"""Rebuild everything from games.json.
+"""Check games.json and build Shoreline.exe.
 
-    python build.py          -> update index.html and build the .exe
-    python build.py --html   -> only update index.html (fast)
+    python build.py          -> check games.json, update index.html and build the .exe
+    python build.py --html   -> only check games.json and update index.html (fast; then `python app.py`)
 
-Shoreline.exe and "Shoreline (web version).html" land in the folder above this one, so that folder
-holds just the two things you use. (Run make_logo.py first if you change the logo.)
+Shoreline.exe lands in the folder above this one. (Run make_logo.py first if you change the logo.)
+games.json isn't pasted into the page: the app reads it and gives the page each game's form, laid
+over the options of the game installed in your Archipelago (auto_forms.layer).
 """
 import base64
 import json
@@ -17,7 +18,6 @@ import sys
 sys.dont_write_bytecode = True  # no __pycache__ folder left behind
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.dirname(HERE)  # the main folder
-WEB_COPY = os.path.join(OUT_DIR, "Shoreline (web version).html")
 GAMES = os.path.join(HERE, "games.json")
 HTML = os.path.join(HERE, "index.html")
 EXE_NAME = "Shoreline"
@@ -67,37 +67,9 @@ def check_games(data):
     return problems
 
 
-def sheet_snapshot(data):
-    """The games sheet (plus ROM answers) in a compact form for the web page; None if it can't be fetched."""
-    import time
-    sys.path.insert(0, HERE)
-    import worlds
-    try:
-        rows = worlds._parse_sheet(worlds._get(worlds.SHEET_XLSX, timeout=60))
-    except Exception:
-        return None
-    rom = worlds.load_rom_list(ROM_LIST)
-    curated = worlds.curated_ids(rows, data["games"])
-    games = []
-    for r in rows:
-        g = {"n": r["name"], "s": r["stability"], "c": r["pr"].lower() == "core", "a": r["adult"],
-             "d": r["download"], "g": r["guide"], "p": r["support"], "o": r["notes"], "x": r["disclosures"],
-             "r": rom.get(r["name"]), "id": curated.get(r["name"])}
-        # Leave out empty values (the page treats missing as empty); keeps index.html smaller.
-        # ("r" stays when it's False: that means "no ROM needed", not "unknown".)
-        games.append({k: v for k, v in g.items()
-                      if k in ("n", "s") or (v is not None and v != "" and (v is not False or k == "r"))})
-    return {"date": time.strftime("%Y-%m-%d"), "games": games}
-
-
-def update_html(data):
-    blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+def update_html():
     with open(HTML, encoding="utf-8") as f:
         html = f.read()
-    pattern = re.compile(r"/\*GAMES_JSON\*/.*?/\*END_GAMES_JSON\*/", re.S)
-    if not pattern.search(html):
-        sys.exit("index.html is missing the /*GAMES_JSON*/ markers.")
-    html = pattern.sub(lambda m: f"/*GAMES_JSON*/{blob}/*END_GAMES_JSON*/", html)
     # Embed the fonts so index.html stays a single file that works offline. The compact .woff2
     # copies (a third of the size; Latin letters and symbols only) are used when they're there.
     faces = []
@@ -111,15 +83,6 @@ def update_html(data):
                          f"src:url(data:{mime};base64,{b64}) format('{fmt}');}}")
     fonts_re = re.compile(r"/\*FONTS\*/.*?/\*END_FONTS\*/", re.S)
     html = fonts_re.sub(lambda m: "/*FONTS*/" + "".join(faces) + "/*END_FONTS*/", html)
-    # A snapshot of the community games sheet for the page's "Add a game" search.
-    snap = sheet_snapshot(data)
-    sheet_re = re.compile(r"/\*SHEET_JSON\*/.*?/\*END_SHEET_JSON\*/", re.S)
-    if snap is not None and sheet_re.search(html):
-        blob = json.dumps(snap, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-        html = sheet_re.sub(lambda m: f"/*SHEET_JSON*/{blob}/*END_SHEET_JSON*/", html)
-        print(f"Embedded games sheet snapshot ({len(snap['games'])} games)")
-    elif snap is None:
-        print("Couldn't download the games sheet; keeping the previous snapshot in index.html")
     # The logo in the header, and as the browser tab's icon.
     if os.path.isfile(LOGO_SVG):
         with open(LOGO_SVG, encoding="utf-8") as f:
@@ -129,7 +92,6 @@ def update_html(data):
         html = re.sub(r"/\*FAVICON\*/.*?/\*END_FAVICON\*/", lambda m: f"/*FAVICON*/{icon}/*END_FAVICON*/", html, flags=re.S)
     with open(HTML, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)
-    shutil.copyfile(HTML, WEB_COPY)  # the copy you open or share
     print("Updated index.html")
 
 
@@ -159,6 +121,6 @@ if __name__ == "__main__":
         for p in issues:
             print("  -", p)
         sys.exit(1)
-    update_html(data)
+    update_html()
     if "--html" not in sys.argv:
         build_exe()

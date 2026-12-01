@@ -204,3 +204,131 @@ def _field(key, doc, vals):
         return {**base, "type": "text", "def": keys[0]}  # free text (e.g. a phrase)
     opts = [[k, str(k).replace("_", " ").capitalize()] for k in keys]
     return {**base, "type": "choice", "options": opts, "def": best}
+
+
+# ---------------------------------------------------------------- hand-made forms on top of templates
+
+def _same_value(a, b):
+    return str(a).lower() == str(b).lower()
+
+
+# Hand-made and template types that write the same kind of YAML (a list, or a name: number mapping):
+# the hand-made way of entering them (checkboxes, one box per charm...) can stay.
+_SAME_SHAPE = {("multi", "text_list"), ("choice_list", "text_list"), ("numbers", "text_counts")}
+
+
+def _shape(f):
+    if f["type"] == "choice" and any(isinstance(v, list) for v, _ in f["options"]):
+        return "choice_list"  # choices whose values are lists (e.g. Balatro's goal stake)
+    return f["type"]
+
+
+def _range_ok(v, tmpl):
+    """Is v a value Archipelago accepts for this number option?"""
+    specials = dict(tmpl.get("specials") or [])
+    if isinstance(v, int):
+        return tmpl["min"] <= v <= tmpl["max"] or v in specials.values()
+    return isinstance(v, str) and (v in specials or v.startswith("random"))
+
+
+def _refresh_field(hand, tmpl):
+    """A hand-made field with its facts (choices, limits, default) brought up to date from the
+    template. Labels, help text and anything the template can't describe are kept as written.
+    Returns (field, replaced): replaced is True when the option changed so much that the hand-made
+    version would write something wrong, and Archipelago's own version is used instead."""
+    f = dict(hand)
+    t_type, h_shape = tmpl["type"], _shape(hand)
+    if h_shape == t_type == "choice":
+        mine = {str(v).lower(): label for v, label in hand["options"]}
+        theirs = [v for v, _ in tmpl["options"]]
+        # Keep the hand-made order for choices that still exist, then add any new ones.
+        kept = [v for v, _ in hand["options"] if any(_same_value(v, t) for t in theirs)]
+        if not kept:
+            return dict(tmpl), True
+        new = [t for t in theirs if not any(_same_value(t, v) for v in kept)]
+        labels = dict(tmpl["options"])
+        f["options"] = [[next(t for t in theirs if _same_value(t, v)), mine[str(v).lower()]] for v in kept] +                        [[t, labels[t]] for t in new]
+        f["def"] = next((v for v, _ in f["options"] if _same_value(v, tmpl["def"])), f["options"][0][0])
+    elif h_shape == t_type == "range":
+        f["min"], f["max"] = tmpl["min"], tmpl["max"]
+        specials = dict(tmpl.get("specials") or [])
+        d = tmpl["def"]
+        # A named default that is just a number in the range (e.g. 'forty_six') is shown as that number.
+        f["def"] = specials[d] if isinstance(d, str) and d in specials and tmpl["min"] <= specials[d] <= tmpl["max"] else d
+        if tmpl.get("specials"):
+            f["specials"] = tmpl["specials"]
+        else:
+            f.pop("specials", None)
+    elif h_shape == "choice" and t_type == "range":
+        # A friendly dropdown for a number option (e.g. map difficulty 0-3, or charm cost presets):
+        # keep the choices Archipelago still accepts.
+        opts = [o for o in hand["options"] if _range_ok(o[0], tmpl)]
+        if not opts:
+            return dict(tmpl), True
+        f["options"] = opts
+        specials = dict(tmpl.get("specials") or [])
+        names = {v: k for k, v in specials.items()}
+        d = tmpl["def"]
+        same = [d, specials.get(d), names.get(d)]  # e.g. 'vanilla' and -1 mean the same thing
+        f["def"] = next((v for v, _ in opts if any(x is not None and _same_value(v, x) for x in same)), opts[0][0])
+    elif h_shape == t_type == "toggle":
+        f["def"] = tmpl["def"]
+    elif h_shape == t_type == "numbers":
+        f["entries"] = tmpl["entries"]
+        f["min"] = min([hand["min"]] + [d for _, d in tmpl["entries"]])
+        f["max"] = max([hand["max"]] + [d for _, d in tmpl["entries"]])
+    elif (h_shape, t_type) in _SAME_SHAPE or h_shape == t_type:
+        pass  # the template can't describe these better than the hand-made form
+    else:
+        return dict(tmpl), True  # e.g. an on/off option that became a list
+    return f, False
+
+
+def layer(hand, auto):
+    """Lay a hand-made game (games.json) over the form built from Archipelago's template.
+
+    Option names, choices, limits and defaults come from the template, so they match the installed
+    game even after it updates. The hand-made labels, help, order and groups are kept. Options the
+    game no longer has are left out; options the hand-made form doesn't know yet are added to an
+    ADVANCED group with Archipelago's own descriptions (written only if you change them).
+    Returns (game, changes) where changes lists what was different, for checking.
+    """
+    tmpl = {f["key"]: f for g in auto["groups"] for f in g["fields"]}
+    used, dropped, replaced, groups = set(), [], [], []
+    for gr in hand["groups"]:
+        fields = []
+        for f in gr["fields"]:
+            t = tmpl.get(f["key"])
+            if t is None:
+                dropped.append(f["key"])
+                continue
+            field, swapped = _refresh_field(f, t)
+            if swapped:
+                replaced.append(f["key"])
+                field["advanced"] = True  # Archipelago's version: only written if you change it
+            fields.append(field)
+            used.add(f["key"])
+        if fields:
+            groups.append({**gr, "fields": fields})
+    # show_if conditions on options that are gone can't be met any more: forget them.
+    for gr in groups:
+        for f in gr["fields"]:
+            if "show_if" in f:
+                conds = [c for c in f["show_if"] if c["key"] in used]
+                if conds:
+                    f["show_if"] = conds
+                else:
+                    del f["show_if"]
+    extra = [f for key, f in tmpl.items() if key not in used]
+    common = [f for f in extra if f["key"] in COMMON]
+    other = [f for f in extra if f["key"] not in COMMON]
+    ap_group = next((g for g in groups if g["name"] == "Archipelago options"), None)
+    if common and ap_group:
+        ap_group["fields"] = ap_group["fields"] + common
+    elif common:
+        other += common
+    if other:
+        new = {"name": "More options", "advanced": True, "open": False, "fields": other}
+        groups.insert(groups.index(ap_group) if ap_group else len(groups), new)
+    changes = {"dropped": dropped, "added": [f["key"] for f in extra], "replaced": replaced}
+    return {**hand, "groups": groups}, changes

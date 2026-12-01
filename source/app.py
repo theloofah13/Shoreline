@@ -1,11 +1,11 @@
 """Shoreline, a YAML maker for Archipelago (desktop version).
 
-The window is index.html (the same page as the web version) shown with pywebview, which uses the
-Edge engine built into Windows. The page asks this file for everything a browser can't do itself:
+The window is index.html shown with pywebview, which uses the Edge engine built into Windows. The page asks this file for everything a browser can't do itself:
 reading Archipelago's templates, installing APWorlds, saving files, checking YAMLs and hosting.
 
 Run with `python app.py`, or build the .exe with `python build.py`.
 """
+import copy
 import glob
 import json
 import os
@@ -22,8 +22,6 @@ import worlds
 from core import (APP_NAME, AP_GUESSES, NO_WINDOW, PORT, SETTINGS_DIR, UPLOAD_PAGE, find_data_file, find_generator,
                   generator_error, load_settings, local_ip, run_generator, save_settings, yaml_players)
 
-# The page recognises the desktop app by this, and then shows its desktop-only parts.
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Edg APYamlMakerDesktop"
 NETWORK_ERROR = ("Couldn't reach GitHub. Check your internet, or try again later (GitHub limits how often it can "
                  "be asked without an account).")
 
@@ -40,11 +38,12 @@ class Api:
     its own thread, so slow ones (installing, generating) don't freeze the window.
     (Names starting with _ are private: pywebview doesn't show them to the page.)"""
 
-    def __init__(self, library):
+    def __init__(self, library, glossary=()):
         self._settings = load_settings()
         self._lock = threading.Lock()
         self._window = None
         self._library = library                          # the hand-made forms (games.json)
+        self._glossary = list(glossary)
         self._by_name = {g["game"].lower(): g["id"] for g in library}
         self._rom_list = worlds.load_rom_list(find_data_file("rom_needs.json") or "")
         self._rows, self._when, self._curated = None, 0, {}
@@ -95,11 +94,56 @@ class Api:
                     self._settings[k] = state[k]
             save_settings(self._settings)
 
-    def get_form(self, gid):
-        """The options form for a game that has no hand-made one, built from Archipelago's template."""
-        if not str(gid).startswith("auto:"):
+    def get_library(self):
+        """What the page shows before a game is opened: the glossary and the hand-made games' names."""
+        return {"glossary": self._glossary,
+                "games": [{k: g.get(k) for k in ("id", "game", "short", "tag", "color")} for g in self._library]}
+
+    def _fresh_template(self, game):
+        """The path of Archipelago's template for this game, asking Archipelago to rewrite its
+        templates first if the game's APWorld (or Archipelago itself) is newer than the template."""
+        folder = self._ap_folder()
+        if not folder:
             return None
-        path = auto_forms.template_index(self._ap_folder()).get(gid[5:])
+        path = auto_forms.template_index(folder).get(game)
+        if not self._installed:
+            self._refresh_installed()
+        newest = [os.path.join(folder, "ArchipelagoGenerate.exe")] + \
+                 [os.path.join(folder, "custom_worlds", i["file"]) for i in self._installed.values() if i.get("game") == game]
+        try:
+            stale = path and os.path.getmtime(path) < max(os.path.getmtime(p) for p in newest if os.path.exists(p))
+        except (OSError, ValueError):
+            stale = False
+        if stale:
+            self._js("setStatus", "Getting this game's latest options from Archipelago… this can take a minute.", "muted")
+            try:
+                auto_forms.generate_templates(folder)
+            except Exception:
+                pass  # the older template still beats nothing
+            path = auto_forms.template_index(folder).get(game, path)
+        return path
+
+    def get_form(self, gid):
+        """The options form for a game. Hand-made games are laid over Archipelago's template, so their
+        options always match the installed version; other games are built from the template alone."""
+        gid = str(gid)
+        hand = next((g for g in self._library if g["id"] == gid), None)
+        if hand:
+            path = self._fresh_template(hand["game"])
+            try:
+                if path:
+                    game, _ = auto_forms.layer(copy.deepcopy(hand), auto_forms.parse_template(path, gid))
+                    return game
+            except Exception:
+                pass
+            # Archipelago doesn't have this game (yet): the hand-made form as written.
+            game = copy.deepcopy(hand)
+            game["note"] = (game.get("note", "") + "\n\nThis game isn't installed in your Archipelago, so its options "
+                            "couldn't be checked against the latest version.").strip()
+            return game
+        if not gid.startswith("auto:"):
+            return None
+        path = self._fresh_template(gid[5:])
         if not path:
             return None
         try:
@@ -451,13 +495,13 @@ class Api:
 def main():
     page = find_data_file("index.html")
     with open(find_data_file("games.json"), encoding="utf-8") as f:
-        library = json.load(f)["games"]
-    api = Api(library)
+        data = json.load(f)
+    api = Api(data["games"], data.get("glossary", []))
     window = webview.create_window(APP_NAME, url=page, js_api=api, width=1260, height=820, min_size=(900, 560),
                                    maximized=True, text_select=True, background_color="#3fab41")
     api._window = window
     window.events.closing += api._closing
-    webview.start(http_server=True, user_agent=USER_AGENT)
+    webview.start(http_server=True)
 
 
 if __name__ == "__main__":
