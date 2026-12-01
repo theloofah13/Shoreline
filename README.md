@@ -198,6 +198,27 @@ All code lives in `source\`. The main folder holds only what you use.
 `build.py` builds the fonts and logo into `index.html`, and packs it with `games.json` and
 `rom_needs.json` into the .exe.
 
+### Testing
+
+Run the tests after a change, from the main folder:
+
+```
+python testsun.py                 basics, logic and the interface (about 10 seconds)
+python testsun.py --archipelago   also: Archipelago's generator accepts the YAMLs Shoreline writes
+python testsun.py --online        also: real downloads for games with tricky download links
+python testsun.py --all           everything (a minute or two)
+```
+
+They check that the code compiles, `games.json` is valid, hand-made games layer correctly, the
+right `.apworld` is picked (also in repos shared by several games), YAMLs open back exactly, setups
+work, and pop-up lists can be clicked. The interface tests run the real `index.html` in a hidden
+Microsoft Edge window.
+
+The tests are safe to run on your own PC. They use a temporary settings folder, so your real
+settings are never touched. Installing, uninstalling, saving and hosting are switched off.
+Archipelago is only asked to check YAMLs (`--skip_output`), never to change anything. See
+`tests\helpers.py`.
+
 ### Files in `source\`
 
 | File | Purpose |
