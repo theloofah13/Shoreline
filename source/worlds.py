@@ -377,6 +377,21 @@ def find_download(url, game_name):
             "assets": assets, "page": rel.get("html_url") or url}
 
 
+def release_is_newer(found, info, path, installed_tag=None):
+    """Is the release find_download() found newer than the installed .apworld?
+    Version numbers when both have one; else the tag Shoreline installed; else the release date
+    against the file's date (so a newer build from elsewhere isn't called out of date)."""
+    have, latest = _version_tuple(info.get("world_version")), _version_tuple(found.get("tag"))
+    if have and latest:
+        return latest > have
+    if installed_tag:
+        return found.get("tag") != installed_tag
+    try:
+        return (found.get("published") or "") > time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(path)))
+    except OSError:
+        return False
+
+
 def install_apworld(asset_url, filename, ap_folder, backup_dir):
     """Download into custom_worlds. An existing file with the same name is moved to backup_dir first."""
     data = _get(asset_url, timeout=120)

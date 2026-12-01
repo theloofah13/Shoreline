@@ -262,6 +262,7 @@
   .list tr:hover td { background: #f3f3f3; }
   .list tr.sel td { background: var(--yellow); }
   .list td.c { text-align: center; }
+  .list .upd { color: #8a5a00; font-weight: 500; }
   .finder-detail { overflow: auto; max-height: 64vh; padding-right: 4px; }
   .finder-detail h3 { margin: 0 0 8px; font: 400 26px/1.1 var(--title); text-transform: uppercase; text-shadow: 1px 1px 2px #000; }
   .finder-detail p { margin: 4px 0; font-size: 14px; }
@@ -1391,6 +1392,16 @@ document.addEventListener("keydown", e => {
    The live sheet, plus what's on this PC. */
 const norm = s => String(s).normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 let rows = null, rowNames = [], sheetDate = "", finderSel = null;
+let updates = {};  // sheet name -> {latest, current} for installed APWorlds with a newer release
+
+// Ask (in the background) which installed APWorlds have updates, then show them.
+async function checkUpdates(force = false) {
+  try { updates = (await api.check_updates(force)) || {}; } catch { updates = {}; }
+  if ($("finder").hidden) return;
+  renderFinder();
+  const r = rows && rows.find(x => x.n === finderSel);
+  if (r) showDetail(r);
+}
 
 function setRows(list) { rows = list; rowNames = list.map(r => norm(r.n)); }
 
@@ -1407,6 +1418,7 @@ async function openFinder() {
   $("fq").focus();
   if (!rows) await loadRows();
   renderFinder();
+  checkUpdates();
 }
 
 function renderFinder() {
@@ -1426,7 +1438,7 @@ function renderFinder() {
     const tr = tb.insertRow();
     tr.className = finderSel === r.n ? "sel" : "";
     tr.innerHTML = `<td>${esc(r.n)}${r.a ? " (18+)" : ""}</td><td>${esc(r.s)}</td>
-      <td>${esc(r.have || "")}</td><td class="c">${r.r === true ? "Yes" : r.r === false ? "No" : "?"}</td>`;
+      <td>${esc(r.have || "")}${updates[r.n] ? ' <b class="upd">· update</b>' : ""}</td><td class="c">${r.r === true ? "Yes" : r.r === false ? "No" : "?"}</td>`;
     tr.onclick = () => {
       finderSel = r.n;
       for (const old of tb.querySelectorAll("tr.sel")) old.className = "";
@@ -1439,7 +1451,7 @@ function renderFinder() {
 }
 $("fq").oninput = renderFinder;
 for (const id of ["f-stable", "f-adult", "f-installed", "f-builtin"]) $(id).onchange = renderFinder;
-$("f-refresh").onclick = async () => { await loadRows(true); renderFinder(); };
+$("f-refresh").onclick = async () => { await loadRows(true); renderFinder(); checkUpdates(true); };
 $("f-sheet").onclick = () => api.open_url("https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/htmlview");
 
 function setFinderStatus(msg) {
@@ -1463,6 +1475,9 @@ function showDetail(r) {
       <button class="btn secondary" id="fd-uninstall" ${installed && !r.c ? "" : "disabled"}>Uninstall</button></div>`;
   if (!can) status = "This game's download isn't on GitHub, so it can't be installed automatically. Use 'Open download page' " +
     "and put the .apworld in your custom_worlds folder.";
+  const upd = updates[r.n];
+  if (upd) status = `An update is available: ${upd.latest}` + (upd.current ? ` (you have ${upd.current})` : "") +
+    ". Press Update APWorld to install it; your current copy is kept as a backup.";
   const info = [`Stability: ${r.s || "unknown"}`,
     r.c ? "Built into Archipelago, so there's nothing to download." : installed ? `On your PC: ${r.have}` : "",
     `ROM needed: ${rom}`, r.l ? `Downloads: ${r.l}` : "",
@@ -1485,6 +1500,7 @@ async function refreshFinder(name, msg) {
   const r = rows && rows.find(x => x.n === name);
   if (r) showDetail(r);
   if (msg) setFinderStatus(msg);
+  checkUpdates();
 }
 
 async function addFromSheet(r) {

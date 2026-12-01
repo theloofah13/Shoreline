@@ -413,6 +413,52 @@ class Api:
                 "x": r["disclosures"], "r": rom, "have": have, "id": self._curated.get(r["name"]),
                 "gid": self._game_id(r, info, idx)}
 
+    # ------------------------------------------------------------ updates for installed APWorlds
+    _UPDATES = os.path.join(SETTINGS_DIR, "update_check.json")
+
+    def _forget_updates(self):
+        try:
+            os.remove(self._UPDATES)
+        except OSError:
+            pass
+
+    def check_updates(self, force=False):
+        """{sheet name: {latest, current}} for installed APWorlds that have a newer GitHub release.
+        Asks GitHub at most every 12 hours (it limits how often it can be asked without an account)."""
+        folder = self._ap_folder()
+        try:
+            with open(self._UPDATES, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = {}
+        if not force and data.get("folder") == folder and time.time() - data.get("when", 0) < 12 * 3600:
+            return data.get("updates", {})
+        if self._rows is None or not folder:
+            return {}
+        updates, failed = {}, False
+        for r in self._rows:
+            if r["pr"].lower() == "core" or "github.com" not in r["download"]:
+                continue
+            info = self._answers_for(r)[2]
+            if not info:
+                continue
+            try:
+                found = worlds.find_download(r["download"], r["name"])
+            except Exception:
+                failed = True
+                continue
+            path = os.path.join(folder, "custom_worlds", info["file"])
+            if worlds.release_is_newer(found, info, path, self._settings.get("installed_tag", {}).get(r["name"])):
+                updates[r["name"]] = {"latest": found.get("release") or found.get("tag") or "",
+                                      "current": info.get("world_version") or ""}
+        if not failed:  # a network hiccup shouldn't hide updates for 12 hours
+            try:
+                with open(self._UPDATES, "w", encoding="utf-8") as f:
+                    json.dump({"when": time.time(), "folder": folder, "updates": updates}, f)
+            except OSError:
+                pass
+        return updates
+
     # ------------------------------------------------------------ adding, installing, uninstalling
     def add_game(self, name):
         """Get a sheet game ready to add. Returns {gid} or {need_folder} / {install} / {error}."""
@@ -482,6 +528,8 @@ class Api:
             return {"ok": False, "message": f"Install failed: {e}"}
         info = worlds.apworld_info(dest)
         self._settings.setdefault("installed_from", {})[name] = os.path.basename(dest)
+        self._settings.setdefault("installed_tag", {})[name] = found.get("tag")
+        self._forget_updates()
         self._save()
         msg = f"Installed {os.path.basename(dest)}."
         if info.get("game") and info["game"].lower() != name.lower():
@@ -519,6 +567,8 @@ class Api:
             except OSError:
                 pass
         self._settings.get("installed_from", {}).pop(name, None)
+        self._settings.get("installed_tag", {}).pop(name, None)
+        self._forget_updates()
         self._save()
         self._refresh_installed()
         return {"ok": True, "gid": self._id_for_game(arch), "file": info["file"],
