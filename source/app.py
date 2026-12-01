@@ -26,8 +26,8 @@ import worlds
 from core import (APP_NAME, AP_GUESSES, NO_WINDOW, PORT, SETTINGS_DIR, UPLOAD_PAGE, find_data_file, find_generator,
                   generator_error, load_settings, local_ip, run_generator, save_settings, yaml_players)
 
-NETWORK_ERROR = ("Couldn't reach GitHub. Check your internet, or try again later (GitHub limits how often it can "
-                 "be asked without an account).")
+NETWORK_ERROR = ("Couldn't reach the download site. Check your internet, or try again later (GitHub limits how often "
+                 "it can be asked without an account).")
 
 
 def _path(result):
@@ -372,6 +372,7 @@ class Api:
         """Every game on the sheet, with what this PC has: [{n, s, c, a, l, d, g, p, o, x, r, have, id, gid}]."""
         try:
             rows, when = worlds.load_sheet(os.path.join(SETTINGS_DIR, "games_sheet_cache.json"), force=force)
+            worlds.apply_link_fixes(rows, find_data_file("download_links.json") or "")
         except Exception:
             if self._rows is None:
                 return {"error": "Couldn't load the games sheet. Check your internet and press Refresh."}
@@ -434,6 +435,7 @@ class Api:
         return {"n": r["name"], "s": r["stability"], "c": r["pr"].lower() == "core", "a": r["adult"],
                 "l": r["links_text"], "d": r["download"], "g": r["guide"], "p": r["support"], "o": r["notes"],
                 "x": r["disclosures"], "r": rom, "have": have, "id": self._curated.get(r["name"]),
+                "i": r["pr"].lower() != "core" and worlds.can_install(r["download"]),
                 "gid": self._game_id(r, info, idx)}
 
     # ------------------------------------------------------------ updates for installed APWorlds
@@ -460,7 +462,7 @@ class Api:
             return {}
         updates, failed = {}, False
         for r in self._rows:
-            if r["pr"].lower() == "core" or "github.com" not in r["download"]:
+            if r["pr"].lower() == "core" or not worlds.can_install(r["download"]):
                 continue
             info = self._answers_for(r)[2]
             if not info:
@@ -496,7 +498,7 @@ class Api:
         core = r["pr"].lower() == "core"
         info = None if core else self._answers_for(r)[2]
         if not core and not info:
-            if "github.com" in r["download"]:
+            if worlds.can_install(r["download"]):
                 return {"install": True}
             return {"error": "Download the APWorld from its page, put it in your custom_worlds folder, "
                              "then press Add again."}
@@ -530,9 +532,12 @@ class Api:
         try:
             found = worlds.find_download(r["download"], r["name"])
         except LookupError as e:
-            return {"error": {"not_github": "This link isn't a GitHub repository, so it can't be installed automatically.",
-                              "no_apworld": "I couldn't find an .apworld file in that repository's releases. Use "
-                                            "'Open download page' to get it by hand."}.get(str(e), NETWORK_ERROR)}
+            return {"error": {"unsupported": "This download link isn't one Shoreline can install from (it needs a GitHub, "
+                                             "GitLab, Codeberg or similar Git page, or a link to the .apworld itself). Use "
+                                             "'Open download page' to get it by hand.",
+                              "no_apworld": "I couldn't find an .apworld file there (in its releases, inside their .zip "
+                                            "files, or in the repository). Use 'Open download page' to get it by hand."}
+                    .get(str(e), NETWORK_ERROR)}
         except Exception:
             return {"error": NETWORK_ERROR}
         self._found[name] = (found, folder)

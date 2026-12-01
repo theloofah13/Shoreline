@@ -308,7 +308,7 @@ def _version_tuple(s):
     return tuple(int(x) for x in re.findall(r"\d+", str(s))[:3]) or None
 
 
-# ---------------------------------------------------------------- finding the download on GitHub
+# ---------------------------------------------------------------- finding the download
 
 def _norm(s):
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()  # "Pokémon" -> "Pokemon"
@@ -320,49 +320,73 @@ def _initials(s):
 
 
 def find_download(url, game_name):
-    """Work out which .apworld to download for a game from its GitHub link.
-    Returns {'repo', 'release', 'tag', 'published', 'prerelease', 'assets': [(name, url, size)], 'page'}."""
+    """Work out which .apworld to download for a game from its download link.
+    Returns {'repo', 'release', 'tag', 'published', 'prerelease', 'assets': [(name, url, size)], 'page'}.
+
+    Understands: GitHub, GitLab and Gitea/Forgejo (Codeberg and other self-hosted Git sites) releases;
+    an .apworld inside a release's .zip (only the zip's file list and that one file are downloaded);
+    an .apworld kept as a file in the repository; and a link straight to an .apworld file.
+    Raises LookupError('unsupported') for links it can't use, LookupError('no_apworld') if it finds none."""
+    url = url.strip()
     p = urllib.parse.urlparse(url)
-    if "github.com" not in p.netloc:
-        raise LookupError("not_github")
-    parts = [x for x in p.path.split("/") if x]
-    if len(parts) < 2:
-        raise LookupError("not_github")
-    owner, repo = parts[0], parts[1]
-    query = urllib.parse.parse_qs(p.query).get("q", [""])[0]
-    tag = parts[4] if len(parts) >= 5 and parts[2] == "releases" and parts[3] == "tag" else None
-    api = f"https://api.github.com/repos/{owner}/{repo}"
-    if tag:
-        releases = [json.loads(_get(f"{api}/releases/tags/{urllib.parse.quote(tag)}",
-                                    accept="application/vnd.github+json"))]
-    else:
-        releases = json.loads(_get(f"{api}/releases?per_page=100", accept="application/vnd.github+json"))
-    releases = [r for r in releases if not r.get("draft")]
+    host = p.netloc.lower()
+    if p.path.lower().endswith(".apworld"):
+        return _direct_file(url)
+    if host in ("github.com", "www.github.com"):
+        return _github(url, game_name)
+    if "gitlab" in host:
+        return _gitlab(url, game_name)
+    if p.scheme in ("http", "https") and host:
+        return _gitea(url, game_name)
+    raise LookupError("unsupported")
 
-    def apworlds(r):
-        return [(a["name"], a["browser_download_url"], a.get("size", 0)) for a in r.get("assets", [])
-                if a["name"].lower().endswith(".apworld")]
 
-    with_files = [r for r in releases if apworlds(r)]
-    if not with_files:
-        raise LookupError("no_apworld")
+def _release(name, tag, published, prerelease, assets):
+    """One release, the same shape whichever site it came from (assets: [(name, url, size)])."""
+    return {"name": name or tag, "tag": tag, "published": (published or "")[:10], "prerelease": bool(prerelease),
+            "assets": assets}
+
+
+def _choose(releases, game_name, query, repo, page):
+    """The newest stable release with an .apworld for this game (looking inside .zip files if needed)."""
+    apw = lambda r: [a for a in r["assets"] if a[0].lower().endswith(".apworld")]
 
     # Shared repos hold many games: narrow to releases that mention this game (search term or name)
     def mentions(r, term):
         t = _norm(term)
-        hay = _norm(f"{r.get('name') or ''} {r.get('tag_name') or ''}")
+        hay = _norm(f"{r['name'] or ''} {r['tag'] or ''}")
         return bool(t) and (t in hay or t.replace(" ", "") in hay.replace(" ", ""))
 
-    for term in (query, game_name):
-        narrowed = [r for r in with_files if mentions(r, term)]
-        if narrowed:
-            with_files = narrowed
-            break
-    stable = [r for r in with_files if not r.get("prerelease")]
-    rel = (stable or with_files)[0]  # GitHub lists newest first
+    def narrow(rs):
+        for term in (query, game_name):
+            hits = [r for r in rs if mentions(r, term)]
+            if hits:
+                return hits
+        return rs
 
-    # Best-matching file first (by name or initials), in case a release has several
-    assets = apworlds(rel)
+    with_files = narrow([r for r in releases if apw(r)])
+    if with_files:
+        stable = [r for r in with_files if not r["prerelease"]]
+        rel = (stable or with_files)[0]  # newest first
+        assets = apw(rel)
+    else:
+        # No .apworld attached: look inside the newest releases' .zip files for one.
+        rel, assets = None, []
+        candidates = narrow([r for r in releases if any(a[0].lower().endswith(".zip") for a in r["assets"])])
+        stable = [r for r in candidates if not r["prerelease"]]
+        for r in (stable or candidates)[:2]:
+            for zname, zurl, _ in [a for a in r["assets"] if a[0].lower().endswith(".zip")][:3]:
+                try:
+                    found = zip_apworlds(zurl)
+                except Exception:
+                    continue
+                assets += [(os.path.basename(m), f"zip+{zurl}!{m}", size) for m, size in found]
+            if assets:
+                rel = r
+                break
+        if not assets:
+            raise LookupError("no_apworld")
+    # Best-matching file first (by name or initials), in case there are several
     gname, ginit = _norm(game_name).replace(" ", ""), _initials(game_name)
 
     def score(a):
@@ -371,10 +395,196 @@ def find_download(url, game_name):
                    1.0 if stem and stem == ginit else 0.0,
                    0.9 if stem and (stem in gname or gname.startswith(stem)) else 0.0)
 
-    assets.sort(key=score, reverse=True)
-    return {"repo": f"{owner}/{repo}", "release": rel.get("name") or rel.get("tag_name"), "tag": rel.get("tag_name"),
-            "published": (rel.get("published_at") or "")[:10], "prerelease": bool(rel.get("prerelease")),
-            "assets": assets, "page": rel.get("html_url") or url}
+    assets = sorted(assets, key=score, reverse=True)
+    return {"repo": repo, "release": rel["name"], "tag": rel["tag"], "published": rel["published"],
+            "prerelease": rel["prerelease"], "assets": assets, "page": page}
+
+
+def _repo_files(repo, files, game_name, page):
+    """An .apworld kept in the repository itself (files: [(path, raw url, size)]): the main one, not old
+    copies in folders like dist/ or old/."""
+    if not files:
+        raise LookupError("no_apworld")
+    old = re.compile(r"(^|/)(dist|old|archive|previous|backup|test)s?/", re.I)
+    files = sorted(files, key=lambda f: (bool(old.search(f[0])), f[0].count("/"), f[0]))
+    return {"repo": repo, "release": "file in the repository", "tag": None, "published": "", "prerelease": False,
+            "assets": [(os.path.basename(path), raw, size) for path, raw, size in files], "page": page}
+
+
+def _github(url, game_name):
+    p = urllib.parse.urlparse(url)
+    parts = [x for x in p.path.split("/") if x]
+    if len(parts) < 2:
+        raise LookupError("unsupported")
+    owner, repo = parts[0], parts[1]
+    query = urllib.parse.parse_qs(p.query).get("q", [""])[0]
+    tag = parts[4] if len(parts) >= 5 and parts[2] == "releases" and parts[3] == "tag" else None
+    api = f"https://api.github.com/repos/{owner}/{repo}"
+    gh = "application/vnd.github+json"
+    if tag:
+        raw = [json.loads(_get(f"{api}/releases/tags/{urllib.parse.quote(tag)}", accept=gh))]
+    else:
+        raw = json.loads(_get(f"{api}/releases?per_page=100", accept=gh))
+    releases = [_release(r.get("name"), r.get("tag_name"), r.get("published_at"), r.get("prerelease"),
+                         [(a["name"], a["browser_download_url"], a.get("size", 0)) for a in r.get("assets", [])])
+                for r in raw if not r.get("draft")]
+    page = f"https://github.com/{owner}/{repo}/releases"
+    try:
+        return _choose(releases, game_name, query, f"github.com/{owner}/{repo}", page)
+    except LookupError:
+        pass
+    info = json.loads(_get(api, accept=gh))
+    branch = info.get("default_branch") or "main"
+    tree = json.loads(_get(f"{api}/git/trees/{urllib.parse.quote(branch)}?recursive=1", accept=gh)).get("tree", [])
+    files = [(t["path"], f"https://github.com/{owner}/{repo}/raw/{urllib.parse.quote(branch)}/{urllib.parse.quote(t['path'])}",
+              t.get("size", 0)) for t in tree if t.get("type") == "blob" and t["path"].lower().endswith(".apworld")]
+    return _repo_files(f"github.com/{owner}/{repo}", files, game_name, f"https://github.com/{owner}/{repo}")
+
+
+def _gitlab(url, game_name):
+    p = urllib.parse.urlparse(url)
+    path = p.path.split("/-/")[0].strip("/")
+    if path.count("/") < 1:
+        raise LookupError("unsupported")
+    base = f"{p.scheme}://{p.netloc}"
+    api = f"{base}/api/v4/projects/{urllib.parse.quote(path, safe='')}"
+    raw = json.loads(_get(f"{api}/releases?per_page=100"))
+    releases = []
+    for r in raw:
+        links = (r.get("assets") or {}).get("links") or []
+        assets = [(l.get("name") or os.path.basename(l["url"]), l.get("direct_asset_url") or l["url"], 0) for l in links]
+        releases.append(_release(r.get("name"), r.get("tag_name"), r.get("released_at"), r.get("upcoming_release"), assets))
+    page = f"{base}/{path}/-/releases"
+    try:
+        return _choose(releases, game_name, "", f"{p.netloc}/{path}", page)
+    except LookupError:
+        pass
+    branch = json.loads(_get(api)).get("default_branch") or "main"
+    tree = json.loads(_get(f"{api}/repository/tree?recursive=true&per_page=100&ref={urllib.parse.quote(branch)}"))
+    files = [(t["path"], f"{base}/{path}/-/raw/{urllib.parse.quote(branch)}/{urllib.parse.quote(t['path'])}", 0)
+             for t in tree if t.get("type") == "blob" and t["path"].lower().endswith(".apworld")]
+    return _repo_files(f"{p.netloc}/{path}", files, game_name, f"{base}/{path}")
+
+
+def _gitea(url, game_name):
+    """Gitea and Forgejo sites (Codeberg and many self-hosted ones) share one API. The site may live in a
+    sub-folder (e.g. example.com/git/owner/repo/releases)."""
+    p = urllib.parse.urlparse(url)
+    segs = [s for s in p.path.split("/") if s]
+    if "releases" in segs:
+        i = segs.index("releases")
+    elif "src" in segs:
+        i = segs.index("src")
+    else:
+        i = len(segs)
+    if i < 2:
+        raise LookupError("unsupported")
+    prefix, owner, repo = segs[:i - 2], segs[i - 2], segs[i - 1]
+    base = f"{p.scheme}://{p.netloc}" + "".join("/" + s for s in prefix)
+    api = f"{base}/api/v1/repos/{owner}/{repo}"
+    try:
+        raw = json.loads(_get(f"{api}/releases?limit=50"))
+        if not isinstance(raw, list):
+            raise ValueError
+    except Exception:
+        raise LookupError("unsupported")  # not a Gitea/Forgejo site
+    releases = [_release(r.get("name"), r.get("tag_name"), r.get("published_at"), r.get("prerelease"),
+                         [(a["name"], a["browser_download_url"], a.get("size", 0)) for a in r.get("assets", [])])
+                for r in raw if not r.get("draft")]
+    return _choose(releases, game_name, "", f"{p.netloc}{''.join('/' + s for s in prefix)}/{owner}/{repo}",
+                   f"{base}/{owner}/{repo}/releases")
+
+
+def _direct_file(url):
+    """A link straight to an .apworld (GitHub and GitLab 'blob' pages become their download links)."""
+    p = urllib.parse.urlparse(url)
+    if p.netloc.lower().endswith("github.com"):
+        url = re.sub(r"^(https?://[^/]+/[^/]+/[^/]+)/blob/", r"\1/raw/", url)
+    elif "gitlab" in p.netloc.lower():
+        url = url.replace("/-/blob/", "/-/raw/")
+    name = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(url).path))
+    size = 0
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            size = int(r.headers.get("Content-Length") or 0)
+    except Exception:
+        pass
+    return {"repo": p.netloc, "release": "direct download", "tag": None, "published": "", "prerelease": False,
+            "assets": [(name, url, size)], "page": url}
+
+
+class _RemoteFile(io.RawIOBase):
+    """A file on a web server, read in pieces with HTTP Range requests, so zipfile can list a big .zip
+    and take one file out of it without downloading the rest."""
+    BLOCK = 256 * 1024
+
+    def __init__(self, url):
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Range": "bytes=0-0"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            rng = r.headers.get("Content-Range") or ""
+            if r.status != 206 or "/" not in rng:
+                raise OSError("the server can't send part of a file")
+            self.size = int(rng.rsplit("/", 1)[1])
+            self.url = r.geturl()  # after redirects (GitHub sends downloads to another server)
+        self.pos, self._cache = 0, (0, b"")
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.pos
+
+    def seek(self, offset, whence=0):
+        self.pos = offset if whence == 0 else self.pos + offset if whence == 1 else self.size + offset
+        return self.pos
+
+    def readinto(self, b):
+        n = min(len(b), self.size - self.pos)
+        if n <= 0:
+            return 0
+        start, data = self._cache
+        if not (start <= self.pos and self.pos + n <= start + len(data)):
+            end = min(self.size, self.pos + max(n, self.BLOCK)) - 1
+            req = urllib.request.Request(self.url, headers={"User-Agent": USER_AGENT, "Range": f"bytes={self.pos}-{end}"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = r.read()
+            start = self.pos
+            self._cache = (start, data)
+        chunk = data[self.pos - start:self.pos - start + n]
+        b[:len(chunk)] = chunk
+        self.pos += len(chunk)
+        return len(chunk)
+
+
+def zip_apworlds(zip_url):
+    """[(path inside the zip, size)] of the .apworld files in a .zip on the web."""
+    with zipfile.ZipFile(io.BufferedReader(_RemoteFile(zip_url), buffer_size=64 * 1024)) as z:
+        return [(i.filename, i.file_size) for i in z.infolist()
+                if i.filename.lower().endswith(".apworld") and not i.filename.startswith("__MACOSX/")]
+
+
+def download_apworld(asset_url):
+    """The .apworld's bytes: a normal download, or (for 'zip+<zip url>!<path>') one file out of a .zip."""
+    if asset_url.startswith("zip+"):
+        zurl, member = asset_url[4:].rsplit("!", 1)
+        with zipfile.ZipFile(io.BufferedReader(_RemoteFile(zurl), buffer_size=64 * 1024)) as z:
+            return z.read(member)
+    return _get(asset_url, timeout=120)
+
+
+def can_install(url):
+    """Could find_download() possibly use this link? (Cheap: no network. Gitea sites are a guess.)"""
+    p = urllib.parse.urlparse(url or "")
+    host = p.netloc.lower()
+    if p.scheme not in ("http", "https") or not host:
+        return False
+    if p.path.lower().endswith(".apworld") or host in ("github.com", "www.github.com") or "gitlab" in host:
+        return True
+    return host == "codeberg.org" or "/releases" in p.path or host.startswith(("git.", "gitea.", "forgejo."))
 
 
 def release_is_newer(found, info, path, installed_tag=None):
@@ -394,7 +604,7 @@ def release_is_newer(found, info, path, installed_tag=None):
 
 def install_apworld(asset_url, filename, ap_folder, backup_dir):
     """Download into custom_worlds. An existing file with the same name is moved to backup_dir first."""
-    data = _get(asset_url, timeout=120)
+    data = download_apworld(asset_url)
     try:
         zipfile.ZipFile(io.BytesIO(data)).namelist()
     except zipfile.BadZipFile:
@@ -412,6 +622,20 @@ def install_apworld(asset_url, filename, ap_folder, backup_dir):
         f.write(data)
     os.replace(tmp, dest)
     return dest, backup
+
+
+def apply_link_fixes(rows, path):
+    """Better download links found by hand (download_links.json: {"links": {sheet name: url}}) replace the
+    sheet's, e.g. for games the sheet links to a Discord post."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            links = json.load(f).get("links", {})
+    except (OSError, ValueError, TypeError):
+        return rows
+    for r in rows:
+        if links.get(r["name"]):
+            r["download"] = links[r["name"]]
+    return rows
 
 
 def curated_ids(rows, games):

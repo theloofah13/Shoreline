@@ -71,7 +71,7 @@ def main():
     gb._get = get
     print("GitHub token:", "yes" if token else "no (only 60 lookups/hour; this will be slow or incomplete)")
 
-    games = gb._parse_sheet(get(gb.SHEET_XLSX, timeout=60))
+    games = gb.apply_link_fixes(gb._parse_sheet(get(gb.SHEET_XLSX, timeout=60)), os.path.join(HERE, "download_links.json"))
     print(f"{len(games)} games on the sheet")
     result, how = {}, {}
 
@@ -111,10 +111,10 @@ def main():
     # ---- everything else: APWorld code + setup guide
     def check(g):
         rom_code = rom_text = None
-        if "github.com" in g["download"]:
+        if gb.can_install(g["download"]):
             try:
                 found = gb.find_download(g["download"], g["name"])
-                rom_code = gb.apworld_needs_rom(get(found["assets"][0][1], timeout=120))
+                rom_code = gb.apworld_needs_rom(gb.download_apworld(found["assets"][0][1]))
             except Exception:
                 pass
         raw = gb.guide_raw_url(g["guide"]) if g["guide"] else None

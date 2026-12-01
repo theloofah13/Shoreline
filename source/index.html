@@ -1504,16 +1504,17 @@ function showDetail(r) {
   const link = (url, text) => url ? `<a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">${text}</a>` : "";
   const rom = r.r === true ? "Yes. You'll need your own copy of the game (a ROM or disc image) and usually an emulator. See the setup guide."
     : r.r === false ? "No." : "Unknown. Check the setup guide.";
-  const installed = (r.have || "").startsWith("Installed"), onGitHub = (r.d || "").includes("github.com");
+  const installed = (r.have || "").startsWith("Installed");
+  const canGet = !!r.i;  // a download link Shoreline can install from (the app decides)
   const mine = state.my_games.includes(r.gid || r.id);
   let status = "";
   const label = mine ? "In your games: open it" : r.c || installed || r.id ? "Add to my games" : "Install & add to my games";
-  const can = mine || r.c || installed || r.id || onGitHub;
+  const can = mine || r.c || installed || r.id || canGet;
   const action = `<button class="btn" id="fd-add" ${can ? "" : "disabled"}>${label}</button>
-    <div class="pair"><button class="btn secondary" id="fd-update" ${onGitHub && installed ? "" : "disabled"}>Update APWorld</button>
+    <div class="pair"><button class="btn secondary" id="fd-update" ${canGet && installed ? "" : "disabled"}>Update APWorld</button>
       <button class="btn secondary" id="fd-uninstall" ${installed && !r.c ? "" : "disabled"}>Uninstall</button></div>`;
-  if (!can) status = "This game's download isn't on GitHub, so it can't be installed automatically. Use 'Open download page' " +
-    "and put the .apworld in your custom_worlds folder.";
+  if (!can) status = "This game's download is on a site Shoreline can't install from (like Discord or itch.io). Use " +
+    "'Open download page' and put the .apworld in your custom_worlds folder.";
   const upd = updates[r.n];
   if (upd) status = `An update is available: ${upd.latest}` + (upd.current ? ` (you have ${upd.current})` : "") +
     ". Press Update APWorld to install it; your current copy is kept as a backup.";
@@ -1579,9 +1580,9 @@ async function installFlow(r) {
     if (i === null) { setFinderStatus("Cancelled."); return false; }
   }
   const [name, size] = f.assets[i];
-  const text = `Install ${name} for ${r.n}?\n\nFrom: github.com/${f.repo}\n` +
+  const text = `Install ${name} for ${r.n}?\n\nFrom: ${f.repo}\n` +
     `Release: ${f.release}${f.prerelease ? " (pre-release)" : ""}${f.published ? ", " + f.published : ""}\n` +
-    `Size: ${Math.max(1, Math.floor(size / 1024))} KB\n\n` +
+    (size ? `Size: ${Math.max(1, Math.floor(size / 1024))} KB\n\n` : "\n") +
     "APWorlds are small programs that Archipelago runs, so only install ones you trust. " +
     "This one comes from the link on the community games sheet." +
     (f.existing[i] ? `\n\nYou already have a ${name}. The old one will be kept as a backup.` : "");

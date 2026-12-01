@@ -33,7 +33,8 @@ It's a Windows app: one file, `Shoreline.exe`, with nothing to install.
    - Some games also have hand-written labels and plain-English help on every option (see
      "Editing a hand-made game" below to add your own).
    - Games that need an extra APWorld can be installed from the search window, which downloads it
-     from the game's GitHub release after you confirm. When an installed APWorld has a newer
+     after you confirm. That works for nearly every game on the list. The few exceptions only have
+     a download on Discord, itch.io or a mod site, so use **Open download page** for those. When an installed APWorld has a newer
      release, the list marks it with **· update**, and **Update APWorld** installs it.
    - Use the **Installed APWorlds** and **Built into Archipelago** filters to narrow the list. The
      **ROM needed?** column tells you whether you'll need your own copy of the game file.
@@ -145,9 +146,18 @@ games.json      the hand-made text for some games + the glossary
   Excel export because the CSV export loses the link addresses. The sheet's game names don't always
   match Archipelago's names, so `worlds.py` matches them up loosely (extra words like
   "Recompiled" or "Remastered", Roman numerals, and so on).
-- **Installing** finds the `.apworld` in the GitHub release the sheet links to, shows you
-  which release and file it found, and only downloads after you confirm. It warns you if the game
-  needs a newer Archipelago than yours.
+- **Installing** finds the `.apworld` from the download link the sheet gives, shows you which
+  release and file it found, and only downloads after you confirm. It warns you if the game needs a
+  newer Archipelago than yours. Places it looks, in order:
+  1. The `.apworld` attached to the newest release, on GitHub, GitLab, or a Gitea/Forgejo site
+     like Codeberg.
+  2. An `.apworld` inside a release's `.zip`. Only the zip's file list and that one file are
+     downloaded.
+  3. An `.apworld` kept as a file in the repository.
+  4. A link that goes straight to an `.apworld`.
+- **Better download links** go in `source\download_links.json` (sheet game name → link). They
+  replace the sheet's link everywhere: installing, update checks and the ROM check. Use it for
+  games the sheet only links to a Discord post.
 - **ROM needed?** answers come from `rom_needs.json`, made by `update_rom_list.py`.
 - **Item and location names** for games built into Archipelago come from archipelago.gg's public
   list (fetched in the background at startup, at most once a week). For installed community games
@@ -199,6 +209,7 @@ All code lives in `source\`. The main folder holds only what you use.
 | `build.py` | Build script |
 | `make_logo.py`, `logo.svg`, `logo.ico` | The logo |
 | `update_rom_list.py`, `rom_needs.json` | The "ROM needed?" data |
+| `download_links.json` | Better download links than the sheet's, found by hand |
 | `fonts\` | Lexend Deca and Londrina Solid (SIL Open Font License, see `OFL-*.txt`) |
 
 ### Editing a hand-made game (`games.json`)
@@ -248,8 +259,8 @@ from memory.
   `games.json`. Install its APWorld and open the game again.
 - **"Archipelago couldn't load this game"**: the APWorld may need a newer Archipelago, or may be
   broken. Check the game's setup guide.
-- **Install says it couldn't reach GitHub**: GitHub limits how often it can be asked without an
-  account. Wait a while and try again.
+- **Install says it couldn't reach the download site**: GitHub limits how often it can be asked
+  without an account, and smaller Git sites are sometimes down. Wait a while and try again.
 - **Uninstall fails**: close Archipelago (it may have the file open) and try again.
 - **Friends can't connect to your server**: they need your public IP and a forwarded port 38281,
   or upload the game to archipelago.gg instead.

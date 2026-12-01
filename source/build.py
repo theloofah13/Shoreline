@@ -25,6 +25,7 @@ LOGO_SVG = os.path.join(HERE, "logo.svg")  # made by make_logo.py
 LOGO_ICO = os.path.join(HERE, "logo.ico")
 FONTS = os.path.join(HERE, "fonts")
 ROM_LIST = os.path.join(HERE, "rom_needs.json")  # made by update_rom_list.py
+LINKS = os.path.join(HERE, "download_links.json")  # better download links found by hand
 # (family, CSS weight, file) - Lexend Deca and Londrina Solid, both SIL Open Font License (see fonts/OFL-*.txt)
 FONT_FACES = [
     ("Lexend Deca", 300, "LexendDeca-Light.ttf"),
@@ -106,6 +107,7 @@ def build_exe():
         "--name", EXE_NAME, *(["--icon", LOGO_ICO] if os.path.isfile(LOGO_ICO) else []), "--add-data", f"{HTML}{os.pathsep}.", "--add-data", f"{GAMES}{os.pathsep}.",
         *[x for f in licences for x in ("--add-data", f"{f}{os.pathsep}fonts")],
         *(["--add-data", f"{ROM_LIST}{os.pathsep}."] if os.path.isfile(ROM_LIST) else []),
+        *(["--add-data", f"{LINKS}{os.pathsep}."] if os.path.isfile(LINKS) else []),
         "--distpath", OUT_DIR, "--workpath", work, "--specpath", work,
         os.path.join(HERE, "app.py"),
     ], check=True)
