@@ -109,7 +109,9 @@
   .opt:hover { background: rgba(0,0,0,.08); }
   .opt[hidden], aside[hidden] { display: none; }
   /* options of a group you just opened fade in one after another */
-  .opt.reveal { animation: rowin .32s ease-out both; }
+  .opt.reveal { animation: rowin .32s ease-out backwards; }
+  /* the row with an open list sits above the rows after it, so the list is visible and clickable */
+  .opt:has(.dd.open), .opt:has(.suggest:not([hidden])), .setup-row:has(.dd.open) { position: relative; z-index: 40; }
   @keyframes rowin { from { opacity: 0; transform: translateY(-6px); } }
   .opt .label { font-weight: 400; font-size: 16.5px; overflow-wrap: anywhere; }
   .opt .help { grid-column: 1 / -1; color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
@@ -177,7 +179,7 @@
 
   /* weighted random: a number per choice */
   .weights { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 14px;
-    background: rgba(0,0,0,.15); border-radius: 4px; padding: 8px 10px; animation: rowin .25s ease-out both; }
+    background: rgba(0,0,0,.15); border-radius: 4px; padding: 8px 10px; animation: rowin .25s ease-out backwards; }
   .weights[hidden] { display: none; }
   .weights .sub { grid-column: 1 / -1; margin: 0 0 2px; font-size: 13px; }
   .weights .pct { display: inline-block; width: 3.2em; text-align: right; color: var(--muted); }
@@ -216,6 +218,7 @@
   pre { background: var(--code-bg); border: 1px solid var(--code-line); border-radius: 6px; padding: 12px; color: #000;
     max-height: 62vh; overflow: auto; font: 12.5px/1.5 ui-monospace, Consolas, monospace; margin: 10px 0 12px; white-space: pre; }
   .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn[hidden] { display: none; }
   /* chunky buttons like the site's */
   .btn { display: inline-block; text-decoration: none; background: var(--yellow); color: #000; font: 500 14.5px var(--body); padding: 9px 16px 10px; border-radius: 4px; cursor: pointer;
     border-top: 1px solid rgba(0,0,0,.5); border-left: 1px solid rgba(0,0,0,.5);
