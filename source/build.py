@@ -77,7 +77,8 @@ def update_html():
     faces = []
     for family, weight, fname in FONT_FACES:
         woff2 = os.path.join(FONTS, fname[:-4] + ".woff2")
-        path, mime, fmt = (woff2, "font/woff2", "woff2") if os.path.isfile(woff2) else             (os.path.join(FONTS, fname), "font/ttf", "truetype")
+        path, mime, fmt = (woff2, "font/woff2", "woff2") if os.path.isfile(woff2) else \
+            (os.path.join(FONTS, fname), "font/ttf", "truetype")
         if os.path.isfile(path):
             with open(path, "rb") as f:
                 b64 = base64.b64encode(f.read()).decode("ascii")
@@ -104,7 +105,8 @@ def build_exe():
     licences = [os.path.join(FONTS, f) for f in os.listdir(FONTS) if f.endswith(".txt")]
     subprocess.run([
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
-        "--name", EXE_NAME, *(["--icon", LOGO_ICO] if os.path.isfile(LOGO_ICO) else []), "--add-data", f"{HTML}{os.pathsep}.", "--add-data", f"{GAMES}{os.pathsep}.",
+        "--name", EXE_NAME, *(["--icon", LOGO_ICO] if os.path.isfile(LOGO_ICO) else []),
+        "--add-data", f"{HTML}{os.pathsep}.", "--add-data", f"{GAMES}{os.pathsep}.",
         *[x for f in licences for x in ("--add-data", f"{f}{os.pathsep}fonts")],
         *(["--add-data", f"{ROM_LIST}{os.pathsep}."] if os.path.isfile(ROM_LIST) else []),
         *(["--add-data", f"{LINKS}{os.pathsep}."] if os.path.isfile(LINKS) else []),

@@ -8,7 +8,6 @@ import unittest
 import zipfile
 
 import helpers
-import app
 import worlds
 
 

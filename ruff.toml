@@ -1,0 +1,9 @@
+# Ruff checks the Python code for likely mistakes: python -m ruff check
+# (tests\run.py runs it too when Ruff is installed: python -m pip install ruff)
+line-length = 130
+
+[lint]
+# E/W: style errors and warnings, F: mistakes like unused or undefined names, B: common bug patterns
+select = ["E", "F", "W", "B"]
+# Short lambdas (`g = lambda k: ...`) and one-letter names like `l` are fine in this code.
+ignore = ["E731", "E741"]

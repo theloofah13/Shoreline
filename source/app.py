@@ -1,6 +1,7 @@
 """Shoreline, a YAML maker for Archipelago (desktop version).
 
-The window is index.html shown with pywebview, which uses the Edge engine built into Windows. The page asks this file for everything a browser can't do itself:
+The window is index.html shown with pywebview, which uses the Edge engine built into Windows.
+The page asks this file for everything a browser can't do itself:
 reading Archipelago's templates, installing APWorlds, saving files, checking YAMLs and hosting.
 
 Run with `python app.py`, or build the .exe with `python build.py`.

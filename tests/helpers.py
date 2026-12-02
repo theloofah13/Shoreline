@@ -106,7 +106,8 @@ FINISH = """
 window.addEventListener("unhandledrejection", e => report({ error: String(e.reason && e.reason.stack || e.reason) }));
 window.onerror = m => report({ error: String(m) });
 function report(obj) { if (document.getElementById("result")) return;
-  const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = JSON.stringify(obj); document.body.appendChild(pre); }
+  const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = JSON.stringify(obj);
+  document.body.appendChild(pre); }
 const step = async ms => new Promise(r => setTimeout(r, ms));
 (async () => { await step(300); try { report(await TEST()); } catch (e) { report({ error: String(e && e.stack || e) }); } })();
 """

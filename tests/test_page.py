@@ -67,7 +67,8 @@ class Page(unittest.TestCase):
           window.AUTO_ANSWER = false;
           const out = {};
           const type = async v => { $("ask-input").value = v; $("ask-input").dispatchEvent(new Event("input")); await step(30); };
-          const enter = async () => { $("ask-input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" })); await step(100); };
+          const enter = async () => {
+            $("ask-input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" })); await step(100); };
           await pick("hk"); $("pname").value = "Knight"; update(); set("DeathLink", true);
           $("setup-blank").click(); await step(50); await type("hardcore"); await enter();
           out.newIsDefault = same(values, defaults(current)); out.keptSlot = $("pname").value;
@@ -99,12 +100,14 @@ class Page(unittest.TestCase):
           const out = {};
           const clickable = list => [...list.children].map(li => { const b = li.getBoundingClientRect();
             return li.contains(document.elementFromPoint(b.left + 12, b.top + b.height / 2)); });
-          const openGroup = async el => { const d = el.closest("details"); d.open = true; d.dispatchEvent(new Event("toggle")); await step(1200); };
+          const openGroup = async el => {
+            const d = el.closest("details"); d.open = true; d.dispatchEvent(new Event("toggle")); await step(1200); };
           await pick("hk");
           const row = rowFor["Goal"]; await openGroup(row); row.scrollIntoView({ block: "start" });
           const dd = row.querySelector(".dd"); dd.querySelector(".dd-btn").click(); await step(400);
           out.dropdown = clickable(dd.querySelector(".dd-list")); dd.close();
-          const num = [...document.querySelectorAll("#form .opt")].find(r => !r.hidden && r.querySelector(".range") && r.nextElementSibling);
+          const num = [...document.querySelectorAll("#form .opt")]
+            .find(r => !r.hidden && r.querySelector(".range") && r.nextElementSibling);
           await openGroup(num); num.scrollIntoView({ block: "start" });
           const ndd = num.querySelector(".dd"); ndd.querySelector(".dd-btn").click(); await step(400);
           out.numberMode = clickable(ndd.querySelector(".dd-list")); ndd.close();

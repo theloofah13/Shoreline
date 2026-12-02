@@ -40,6 +40,18 @@ class Basics(unittest.TestCase):
             with self.subTest(game=name):
                 self.assertTrue(worlds.can_install(url), f"Shoreline can't install from {url}")
 
+    def test_ruff_finds_no_problems(self):
+        """Ruff (a Python checker, settings in ruff.toml) finds likely mistakes: unused or undefined names,
+        common bug patterns. Skipped if Ruff isn't installed (python -m pip install ruff)."""
+        import importlib.util
+        import subprocess
+        import sys
+        if not importlib.util.find_spec("ruff"):
+            self.skipTest("Ruff isn't installed")
+        root = os.path.dirname(SRC)
+        p = subprocess.run([sys.executable, "-m", "ruff", "check", "--no-cache", root], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stdout[-3000:])
+
     def test_page_has_no_leftover_web_version_code(self):
         with open(os.path.join(SRC, "index.html"), encoding="utf-8") as f:
             page = f.read()

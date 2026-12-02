@@ -203,13 +203,21 @@ All code lives in `source\`. The main folder holds only what you use.
 Run the tests after a change, from the main folder:
 
 ```
-python testsun.py                 basics, logic and the interface (about 10 seconds)
-python testsun.py --archipelago   also: Archipelago's generator accepts the YAMLs Shoreline writes
-python testsun.py --online        also: real downloads for games with tricky download links
-python testsun.py --all           everything (a minute or two)
+python tests
+un.py                 basics, logic and the interface (about 10 seconds)
+python tests
+un.py --archipelago   also: Archipelago's generator accepts the YAMLs Shoreline writes
+python tests
+un.py --online        also: real downloads for games with tricky download links
+python tests
+un.py --all           everything (a minute or two)
 ```
 
-They check that the code compiles, `games.json` is valid, hand-made games layer correctly, the
+They also run **Ruff**, a Python checker that catches likely mistakes such as unused or misspelled
+names and common bug patterns. Install it with `python -m pip install ruff`, or run it on its own
+with `python -m ruff check`. Its settings are in `ruff.toml`.
+
+The tests check that the code compiles, `games.json` is valid, hand-made games layer correctly, the
 right `.apworld` is picked (also in repos shared by several games), YAMLs open back exactly, setups
 work, and pop-up lists can be clicked. The interface tests run the real `index.html` in a hidden
 Microsoft Edge window.

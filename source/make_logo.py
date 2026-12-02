@@ -12,7 +12,8 @@ SHALLOW, SEA = "#3fb2d1", "#2f7fa3"  # turquoise near the beach, deeper blue fur
 
 def bezier(p0, p1, p2, p3, t):
     u = 1 - t
-    return tuple(u ** 3 * a + 3 * u * u * t * b + 3 * u * t * t * c + t ** 3 * d for a, b, c, d in zip(p0, p1, p2, p3))
+    return tuple(u ** 3 * a + 3 * u * u * t * b + 3 * u * t * t * c + t ** 3 * d
+                 for a, b, c, d in zip(p0, p1, p2, p3, strict=True))
 
 
 def curve(y0, y1, y2, y3):

@@ -86,7 +86,7 @@ def _parse_sheet(xlsx_bytes):
         name = cells.get(f"{COL['game']}{row}", "").strip()
         if not name:
             continue
-        g = lambda k: cells.get(f"{COL[k]}{row}", "").strip()
+        g = lambda k, row=row: cells.get(f"{COL[k]}{row}", "").strip()
         games.append({
             "name": name, "stability": g("stability"), "pr": g("pr"),
             "adult": g("adult").upper() in ("TRUE", "1"),
@@ -239,7 +239,8 @@ ROM_CODE = re.compile(r"APProcedurePatch|APDeltaPatch|APAutoPatchInterface|APPat
 # called "Dolphin").
 EMU_CODE = re.compile(r"\b(?:dolphin|pcsx2|duckstation|bizhawk|retroarch|mgba|project ?64)\b", re.I)
 # Files that are lists of names (items, locations, songs...), where words like "dolphin" are just names.
-_DATA_FILE = re.compile(r"(?:^|/)(?:test|tests)/|data|(?:item|location|region|enemy|enemies)s?[^/]*\.py$|songs?|names?\.py$", re.I)
+_DATA_FILE = re.compile(r"(?:^|/)(?:test|tests)/|data|(?:item|location|region|enemy|enemies)s?[^/]*\.py$"
+                        r"|songs?|names?\.py$", re.I)
 ROM_TEXT = re.compile(r"\b(?:roms?|iso|isos|wbfs|rvz|z64|sfc|smc|gba|gbc|nds|bizhawk|sni|dolphin|pcsx2|duckstation|"
                       r"retroarch|project ?64|mgba|emulators?)\b", re.I)
 
@@ -609,7 +610,7 @@ def _gitea(url, game_name):
         if not isinstance(raw, list):
             raise ValueError
     except Exception:
-        raise LookupError("unsupported")  # not a Gitea/Forgejo site
+        raise LookupError("unsupported") from None  # not a Gitea/Forgejo site
     releases = [_release(r.get("name"), r.get("tag_name"), r.get("published_at"), r.get("prerelease"),
                          [(a["name"], a["browser_download_url"], a.get("size", 0)) for a in r.get("assets", [])])
                 for r in raw if not r.get("draft")]
@@ -746,8 +747,8 @@ def install_apworld(asset_url, filename, ap_folder, backup_dir):
     data = download_apworld(asset_url)
     try:
         zipfile.ZipFile(io.BytesIO(data)).namelist()
-    except zipfile.BadZipFile:
-        raise ValueError("The download isn't a valid .apworld file.")
+    except zipfile.BadZipFile as e:
+        raise ValueError("The download isn't a valid .apworld file.") from e
     folder = os.path.join(ap_folder, "custom_worlds")
     os.makedirs(folder, exist_ok=True)
     dest = os.path.join(folder, os.path.basename(filename))

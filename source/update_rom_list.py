@@ -79,14 +79,15 @@ def main():
     rel = json.loads(get("https://api.github.com/repos/ArchipelagoMW/Archipelago/releases/latest"))
     tag = rel["tag_name"]
     print(f"Reading Archipelago {tag} source for built-in games…")
-    src = zipfile.ZipFile(io.BytesIO(get(f"https://codeload.github.com/ArchipelagoMW/Archipelago/zip/refs/tags/{tag}", timeout=300)))
+    source_zip = f"https://codeload.github.com/ArchipelagoMW/Archipelago/zip/refs/tags/{tag}"
+    src = zipfile.ZipFile(io.BytesIO(get(source_zip, timeout=300)))
     worlds = {}
     for n in src.namelist():
         m = re.match(r"[^/]+/worlds/([^/_][^/]*)/(.*\.(?:py|md))$", n)
         if m:
             worlds.setdefault(m.group(1), []).append(n)
     core_games = {}
-    for folder, files in worlds.items():
+    for _folder, files in worlds.items():
         code = {f.split("/worlds/", 1)[1]: src.read(f).decode("utf-8", "replace") for f in files if f.endswith(".py")}
         docs = "\n".join(src.read(f).decode("utf-8", "replace") for f in files if f.endswith(".md"))
         name = gb.find_game_name("\n".join(code.values()))
@@ -141,7 +142,8 @@ def main():
                 print(f"  {done}/{len(todo)} checked ({time.time() - t0:.0f}s)", flush=True)
 
     save(result, how, tag)
-    yes = sum(v is True for v in result.values()); no = sum(v is False for v in result.values())
+    yes = sum(v is True for v in result.values())
+    no = sum(v is False for v in result.values())
     print(f"Saved {OUT}: {yes} need a ROM, {no} don't, {len(result) - yes - no} unknown")
 
 

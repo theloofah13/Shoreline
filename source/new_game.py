@@ -46,7 +46,8 @@ def draft(game, folder, games):
     path = auto_forms.template_index(folder).get(game)
     if not path:
         names = sorted(auto_forms.template_index(folder))
-        close = [n for n in names if game.lower() in n.lower() or n.lower() in game.lower()] or             difflib.get_close_matches(game, names, n=3, cutoff=0.6)
+        close = [n for n in names if game.lower() in n.lower() or n.lower() in game.lower()] or \
+            difflib.get_close_matches(game, names, n=3, cutoff=0.6)
         sys.exit(f"Archipelago has no options template for {game!r}." +
                  (f" Did you mean: {', '.join(close)}?" if close else
                   " Check the spelling (it must be Archipelago's name for the game), install its APWorld, "
@@ -75,10 +76,12 @@ def draft(game, folder, games):
 
 def entry_text(e):
     """The entry in games.json's layout: one option per line."""
-    head = [f'      "{k}": {json.dumps(e[k], ensure_ascii=False)},' for k in ("id", "game", "short", "color", "tag", "note") if k in e]
+    keys = [k for k in ("id", "game", "short", "color", "tag", "note") if k in e]
+    head = [f'      "{k}": {json.dumps(e[k], ensure_ascii=False)},' for k in keys]
     out = ["    {", *head, '      "groups": [']
     for gi, gr in enumerate(e["groups"]):
-        out.append(f'        {{"name": {json.dumps(gr["name"], ensure_ascii=False)}, "advanced": true, "open": false, "fields": [')
+        name = json.dumps(gr["name"], ensure_ascii=False)
+        out.append(f'        {{"name": {name}, "advanced": true, "open": false, "fields": [')
         out += ["          " + json.dumps(f, ensure_ascii=False) + ("," if fi < len(gr["fields"]) - 1 else "")
                 for fi, f in enumerate(gr["fields"])]
         out.append("        ]}" + ("," if gi < len(e["groups"]) - 1 else ""))

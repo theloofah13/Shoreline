@@ -247,7 +247,8 @@ def _refresh_field(hand, tmpl):
             return dict(tmpl), True
         new = [t for t in theirs if not any(_same_value(t, v) for v in kept)]
         labels = dict(tmpl["options"])
-        f["options"] = [[next(t for t in theirs if _same_value(t, v)), mine[str(v).lower()]] for v in kept] +                        [[t, labels[t]] for t in new]
+        f["options"] = [[next(t for t in theirs if _same_value(t, v)), mine[str(v).lower()]] for v in kept] + \
+                       [[t, labels[t]] for t in new]
         f["def"] = next((v for v, _ in f["options"] if _same_value(v, tmpl["def"])), f["options"][0][0])
     elif h_shape == t_type == "range":
         f["min"], f["max"] = tmpl["min"], tmpl["max"]
