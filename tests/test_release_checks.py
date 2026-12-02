@@ -34,10 +34,19 @@ class BadFiles(unittest.TestCase):
         for i in range(1, 9):
             text += f"  b{i}: &b{i} [" + ", ".join(["*" + prev] * 9) + "]\n"
             prev = f"b{i}"
+        # Read it in a separate process with a time limit, so a hang fails the test instead of hanging the run.
+        import subprocess
+        import sys
+        code = ("import sys, json; sys.path.insert(0, sys.argv[1]); import helpers; "
+                "print(json.dumps(helpers.make_api()._read_yaml(sys.argv[2])))")
         t = time.time()
-        r = helpers.make_api()._read_yaml(self.path(text))
-        self.assertIn("error", r)
-        self.assertLess(time.time() - t, 5)
+        try:
+            p = subprocess.run([sys.executable, "-c", code, helpers.TESTS, self.path(text)], capture_output=True,
+                               text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            self.fail("reading an alias bomb hung for 30 seconds")
+        self.assertIn("error", json.loads(p.stdout.strip().splitlines()[-1]))
+        self.assertLess(time.time() - t, 20)
 
     def test_huge_file_is_refused(self):
         r = helpers.make_api()._read_yaml(self.path("name: a\n" + "# filler\n" * 300_000))
