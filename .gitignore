@@ -9,3 +9,6 @@ __pycache__/
 
 # My own to-do list, kept on this PC only
 /TODO.md
+
+# My own VS Code preferences, kept on this PC only
+/.vscode/settings.json
