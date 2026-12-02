@@ -181,7 +181,8 @@ def _tokens(name):
 
 # Roman numerals count as numbers, so "Slay the Spire II" matches "Slay the Spire 2".
 # (Single letters like "v" or "x" are left alone: they're often just letters.)
-_ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
+_ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "xi": "11", "xii": "12",
+          "xiii": "13", "xiv": "14", "xv": "15", "xvi": "16"}
 
 
 @functools.lru_cache(maxsize=4096)
@@ -326,7 +327,9 @@ def find_download(url, game_name):
 
     Understands: GitHub, GitLab and Gitea/Forgejo (Codeberg and other self-hosted Git sites) releases;
     an .apworld inside a release's .zip (only the zip's file list and that one file are downloaded);
-    an .apworld kept as a file in the repository; and a link straight to an .apworld file.
+    an .apworld kept as a file in the repository (also on a branch, for /tree/<branch> links); and a
+    link straight to an .apworld file. Many repos hold several games (forks of Archipelago), so a file
+    is only offered when it's clearly this game's: see _choose.
     Raises LookupError('unsupported') for links it can't use, LookupError('no_apworld') if it finds none."""
     url = url.strip()
     p = urllib.parse.urlparse(url)
@@ -348,78 +351,113 @@ def _release(name, tag, published, prerelease, assets):
             "assets": assets}
 
 
-def _choose(releases, game_name, query, repo, page, is_fork=lambda: False):
-    """The newest stable release with an .apworld for this game (looking inside .zip files if needed)."""
+# ---------------------------------------------------------------- is it really this game's file?
+
+_WORD = re.compile(r"[a-z0-9]+(?:\.[0-9]+)*")  # words, keeping versions like 1.2.0 in one piece
+_STOP = {"the", "of", "and", "a", "an", "to", "in", "on", "for", "game", "apworld", "archipelago", "world"}
+
+
+def _words(text):
+    text = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode().lower()
+    return [_ROMAN.get(w, w) for w in _WORD.findall(text)]
+
+
+def _mentions(text, term):
+    """Does a release's name or tag name the game? All the game's words, as whole words and in order
+    (or run together, like 'MegaMan'), and not followed by another number: 'Celeste 64' isn't 'Celeste',
+    but 'Mother 0.0.1' is 'Mother (Earthbound Beginnings)'."""
+    toks = list(_tokens(term)) if term else []
+    if not toks:
+        return False
+    words, n = _words(text), len(toks)
+    joined = "".join(toks)
+    for i in range(len(words)):
+        if words[i:i + n] == toks:
+            nxt = words[i + n] if i + n < len(words) else ""
+        elif len(joined) >= 5 and words[i] == joined:
+            nxt = words[i + 1] if i + 1 < len(words) else ""
+        else:
+            continue
+        if not nxt.isdigit():  # "1.2.0" or "v2" is a version; a plain "64" or "2" is another game
+            return True
+    return False
+
+
+def _sig(name):
+    """The words of a game name that matter, for comparing two names loosely."""
+    return [w[:-1] if len(w) > 4 and w.endswith("s") else w for w in _tokens(name) if w not in _STOP]
+
+
+def same_game_loose(inside, sheet_name):
+    """Is the game named inside an .apworld (e.g. 'KH Days', 'Sonic the Hedgehog 1') the sheet's game
+    (e.g. 'Kingdom Hearts 358/2 Days', 'Sonic the Hedgehog')? Everything the file's name says must be
+    in the sheet's name (abbreviations count), or the file's name may add a '1'. Different games
+    ('Pokemon Emerald' / 'Pokemon Crystal', 'Celeste 64' / 'Celeste') don't match."""
+    a, b = _sig(inside), _sig(sheet_name)
+    if not a or not b:
+        return False
+    if same_game(inside, sheet_name) or set(_expand(a, b)) <= set(b):
+        return True
+    return set(b) <= set(a) and set(a) - set(b) <= {"1"}
+
+
+def _choose(releases, game_name, query, repo, page, is_fork=lambda: False, pinned=False):
+    """The release to install from, newest first. A file is offered only when it's clearly this
+    game's: a release names the game, the file is named like it, or the repo only ever had one game's
+    file and isn't a fork; otherwise the game named inside the file must match (that downloads it)."""
     apw = lambda r: [a for a in r["assets"] if a[0].lower().endswith(".apworld")]
+    names_game = lambda r: _mentions(f"{r['name'] or ''} {r['tag'] or ''}", query) or \
+        _mentions(f"{r['name'] or ''} {r['tag'] or ''}", game_name)
+    newest = lambda rs: ([r for r in rs if not r["prerelease"]] or rs)
 
-    # Shared repos hold many games: narrow to releases that mention this game (search term or name)
-    def mentions(r, term):
-        t = _norm(term)
-        hay = _norm(f"{r['name'] or ''} {r['tag'] or ''}")
-        return bool(t) and (t in hay or t.replace(" ", "") in hay.replace(" ", ""))
-
-    narrowed = []  # did a release mention this game?
-
-    def narrow(rs):
-        for term in (query, game_name):
-            hits = [r for r in rs if mentions(r, term)]
-            if hits:
-                narrowed.append(True)
-                return hits
-        return rs
-
-    all_with = [r for r in releases if apw(r)]
-    with_files = narrow(all_with)
-    if with_files and narrowed:
-        stable = [r for r in with_files if not r["prerelease"]]
-        rel = (stable or with_files)[0]  # newest first
-        assets = apw(rel)
-    elif with_files:
-        rel = _guess_release(all_with, apw, game_name, is_fork)
-        assets = apw(rel)
+    rel = None
+    with_files = [r for r in releases if apw(r)]
+    if with_files:
+        hits = [r for r in with_files if pinned or names_game(r)]
+        rel = newest(hits)[0] if hits else _verified(with_files, apw, game_name, is_fork)
     else:
-        # No .apworld attached: look inside the newest releases' .zip files for one.
-        rel, assets = None, []
-        candidates = narrow([r for r in releases if any(a[0].lower().endswith(".zip") for a in r["assets"])])
-        stable = [r for r in candidates if not r["prerelease"]]
-        for r in (stable or candidates)[:2]:
-            for zname, zurl, _ in [a for a in r["assets"] if a[0].lower().endswith(".zip")][:3]:
+        # No .apworld attached: look inside the newest releases' .zip files (only their file lists).
+        zipped = [r for r in releases if any(a[0].lower().endswith(".zip") for a in r["assets"])]
+        hits = [r for r in zipped if pinned or names_game(r)]
+        opened = []
+        for r in newest(hits or zipped)[:3]:
+            assets = []
+            for _, zurl, _ in [a for a in r["assets"] if a[0].lower().endswith(".zip")][:3]:
                 try:
-                    found = zip_apworlds(zurl)
+                    assets += [(os.path.basename(m), f"zip+{zurl}!{m}", size) for m, size in zip_apworlds(zurl)]
                 except Exception:
                     continue
-                assets += [(os.path.basename(m), f"zip+{zurl}!{m}", size) for m, size in found]
             if assets:
-                rel = r
-                break
-        if not assets:
-            raise LookupError("no_apworld")
-    assets = sorted(assets, key=lambda a: _name_score(a[0], game_name), reverse=True)
+                opened.append({**r, "assets": assets})
+        if opened:
+            rel = opened[0] if hits else _verified(opened, apw, game_name, is_fork)
+    if not rel:
+        raise LookupError("no_apworld")
+    assets = sorted(apw(rel), key=lambda a: _name_score(a[0], game_name), reverse=True)
     return {"repo": repo, "release": rel["name"], "tag": rel["tag"], "published": rel["published"],
             "prerelease": rel["prerelease"], "assets": assets, "page": page}
 
 
-def _guess_release(releases, apw, game_name, is_fork):
-    """No release mentions the game. Forks of Archipelago often hold releases for many different games,
-    so the newest release might be another game's: find one that's really this game's.
-    1. a file named like the game; 2. not a fork: the newest release (a repo for one game);
-    3. the game named inside the newest few files. Otherwise it isn't there."""
+def _verified(releases, apw, game_name, is_fork):
+    """No release names the game: find the newest one that's really its, or raise LookupError."""
     stable = [r for r in releases if not r["prerelease"]] or releases
     best = lambda r: max(apw(r), key=lambda a: _name_score(a[0], game_name))
-    for r in stable:
+    for r in stable:  # 1. a file named like the game
         if _name_score(best(r)[0], game_name) >= 0.6:
             return r
-    # One file name throughout (allowing renames like sonic1 -> sonic1-0.5.0-fixed): a repo for one game.
+    # 2. one file name throughout (allowing renames like sonic1 -> sonic1-0.5.0-fixed) in a repo that
+    #    isn't a fork: a repo made for this one game.
     stems = sorted({re.sub(r"[^a-z0-9]", "", os.path.splitext(a[0].lower())[0]) for r in releases for a in apw(r)}, key=len)
-    one_game = all(s.startswith(stems[0]) for s in stems) if stems and stems[0] else False
-    if len(releases) == 1 or one_game or not is_fork():
+    one_game = bool(stems and stems[0]) and all(s.startswith(stems[0]) for s in stems)
+    if one_game and not is_fork():
         return stable[0]
+    # 3. the game named inside the newest few files
     for r in stable[:4]:
         try:
             inside = apworld_game(best(r)[1])
         except Exception:
             continue
-        if inside and same_game(inside, game_name):
+        if inside and same_game_loose(inside, game_name):
             return r
     raise LookupError("no_apworld")
 
@@ -444,17 +482,30 @@ def _name_score(filename, game_name):
                0.9 if stem and (stem in gname or gname.startswith(stem)) else 0.0)
 
 
-def _repo_files(repo, files, game_name, page):
-    """An .apworld kept in the repository itself (files: [(path, raw url, size)]): the main one, not old
-    copies in folders like dist/ or old/."""
-    if not files:
-        raise LookupError("no_apworld")
+def _repo_files(repo, files, game_name, page, is_fork=lambda: False, branch=""):
+    """An .apworld kept in the repository itself (files: [(path, raw url, size)]), held to the same
+    rule as releases: named like the game, the only file in a repo that isn't a fork, or the game
+    inside matches. Old copies in folders like dist/ or old/ come last."""
     old = re.compile(r"(^|/)(dist|old|archive|previous|backup|test)s?/", re.I)
     files = sorted(files, key=lambda f: (bool(old.search(f[0])), f[0].count("/"), f[0]))
-    if len({os.path.basename(f[0]).lower() for f in files}) > 1:  # several different files: a matching one first
-        matching = [f for f in files if _name_score(os.path.basename(f[0]), game_name) >= 0.6]
-        files = sorted(matching, key=lambda f: -_name_score(os.path.basename(f[0]), game_name)) +                 [f for f in files if f not in matching]
-    return {"repo": repo, "release": "file in the repository", "tag": None, "published": "", "prerelease": False,
+    named = [f for f in files if _name_score(os.path.basename(f[0]), game_name) >= 0.6]
+    names = {os.path.basename(f[0]).lower() for f in files}
+    if named:
+        files = named
+    elif not (len(names) == 1 and not is_fork()):
+        for f in files[:3]:
+            try:
+                if same_game_loose(apworld_game(f[1]) or "", game_name):
+                    files = [f]
+                    break
+            except Exception:
+                continue
+        else:
+            files = []
+    if not files:
+        raise LookupError("no_apworld")
+    return {"repo": repo, "release": "file in the repository" + (f" (branch {branch})" if branch else ""), "tag": None,
+            "published": "", "prerelease": False,
             "assets": [(os.path.basename(path), raw, size) for path, raw, size in files], "page": page}
 
 
@@ -466,6 +517,7 @@ def _github(url, game_name):
     owner, repo = parts[0], parts[1]
     query = urllib.parse.parse_qs(p.query).get("q", [""])[0]
     tag = parts[4] if len(parts) >= 5 and parts[2] == "releases" and parts[3] == "tag" else None
+    branch = parts[3] if len(parts) >= 4 and parts[2] == "tree" else None  # a link to a branch
     api = f"https://api.github.com/repos/{owner}/{repo}"
     gh = "application/vnd.github+json"
     if tag:
@@ -475,7 +527,6 @@ def _github(url, game_name):
     releases = [_release(r.get("name"), r.get("tag_name"), r.get("published_at"), r.get("prerelease"),
                          [(a["name"], a["browser_download_url"], a.get("size", 0)) for a in r.get("assets", [])])
                 for r in raw if not r.get("draft")]
-    page = f"https://github.com/{owner}/{repo}/releases"
     info = {}
 
     def repo_info():
@@ -483,17 +534,19 @@ def _github(url, game_name):
             info.update(json.loads(_get(api, accept=gh)))
         return info
 
+    is_fork = lambda: bool(repo_info().get("fork"))
     try:
-        return _choose(releases, game_name, query, f"github.com/{owner}/{repo}", page,
-                       is_fork=lambda: bool(repo_info().get("fork")))
+        return _choose(releases, game_name, query, f"github.com/{owner}/{repo}", f"https://github.com/{owner}/{repo}/releases",
+                       is_fork=is_fork, pinned=bool(tag))
     except LookupError:
-        pass
-    info = repo_info()
-    branch = info.get("default_branch") or "main"
-    tree = json.loads(_get(f"{api}/git/trees/{urllib.parse.quote(branch)}?recursive=1", accept=gh)).get("tree", [])
+        if tag:
+            raise
+    branch = branch or repo_info().get("default_branch") or "main"
+    tree = json.loads(_get(f"{api}/git/trees/{urllib.parse.quote(branch, safe='')}?recursive=1", accept=gh)).get("tree", [])
     files = [(t["path"], f"https://github.com/{owner}/{repo}/raw/{urllib.parse.quote(branch)}/{urllib.parse.quote(t['path'])}",
               t.get("size", 0)) for t in tree if t.get("type") == "blob" and t["path"].lower().endswith(".apworld")]
-    return _repo_files(f"github.com/{owner}/{repo}", files, game_name, f"https://github.com/{owner}/{repo}")
+    return _repo_files(f"github.com/{owner}/{repo}", files, game_name, f"https://github.com/{owner}/{repo}/tree/{branch}",
+                       is_fork=is_fork, branch=branch if branch != repo_info().get("default_branch") else "")
 
 
 def _gitlab(url, game_name):
@@ -501,6 +554,7 @@ def _gitlab(url, game_name):
     path = p.path.split("/-/")[0].strip("/")
     if path.count("/") < 1:
         raise LookupError("unsupported")
+    m = re.search(r"/-/tree/([^/?#]+)", p.path)  # a link to a branch
     base = f"{p.scheme}://{p.netloc}"
     api = f"{base}/api/v4/projects/{urllib.parse.quote(path, safe='')}"
     raw = json.loads(_get(f"{api}/releases?per_page=100"))
@@ -509,16 +563,29 @@ def _gitlab(url, game_name):
         links = (r.get("assets") or {}).get("links") or []
         assets = [(l.get("name") or os.path.basename(l["url"]), l.get("direct_asset_url") or l["url"], 0) for l in links]
         releases.append(_release(r.get("name"), r.get("tag_name"), r.get("released_at"), r.get("upcoming_release"), assets))
-    page = f"{base}/{path}/-/releases"
+    info = {}
+
+    def project():
+        if not info:
+            info.update(json.loads(_get(api)))
+        return info
+
+    is_fork = lambda: bool(project().get("forked_from_project"))
     try:
-        return _choose(releases, game_name, "", f"{p.netloc}/{path}", page)
+        return _choose(releases, game_name, "", f"{p.netloc}/{path}", f"{base}/{path}/-/releases", is_fork=is_fork)
     except LookupError:
         pass
-    branch = json.loads(_get(api)).get("default_branch") or "main"
-    tree = json.loads(_get(f"{api}/repository/tree?recursive=true&per_page=100&ref={urllib.parse.quote(branch)}"))
+    branch = m.group(1) if m else project().get("default_branch") or "main"
+    entries = []
+    for page_no in range(1, 51):  # the file list comes 100 at a time
+        batch = json.loads(_get(f"{api}/repository/tree?recursive=true&per_page=100&page={page_no}"
+                                f"&ref={urllib.parse.quote(branch, safe='')}"))
+        entries += batch
+        if len(batch) < 100:
+            break
     files = [(t["path"], f"{base}/{path}/-/raw/{urllib.parse.quote(branch)}/{urllib.parse.quote(t['path'])}", 0)
-             for t in tree if t.get("type") == "blob" and t["path"].lower().endswith(".apworld")]
-    return _repo_files(f"{p.netloc}/{path}", files, game_name, f"{base}/{path}")
+             for t in entries if t.get("type") == "blob" and t["path"].lower().endswith(".apworld")]
+    return _repo_files(f"{p.netloc}/{path}", files, game_name, f"{base}/{path}", is_fork=is_fork)
 
 
 def _gitea(url, game_name):
@@ -546,8 +613,18 @@ def _gitea(url, game_name):
     releases = [_release(r.get("name"), r.get("tag_name"), r.get("published_at"), r.get("prerelease"),
                          [(a["name"], a["browser_download_url"], a.get("size", 0)) for a in r.get("assets", [])])
                 for r in raw if not r.get("draft")]
+    info = {}
+
+    def repo_info():
+        if not info:
+            try:
+                info.update(json.loads(_get(api)))
+            except Exception:
+                info["fork"] = True  # can't tell: be careful
+        return info
+
     return _choose(releases, game_name, "", f"{p.netloc}{''.join('/' + s for s in prefix)}/{owner}/{repo}",
-                   f"{base}/{owner}/{repo}/releases")
+                   f"{base}/{owner}/{repo}/releases", is_fork=lambda: bool(repo_info().get("fork")))
 
 
 def _direct_file(url):
@@ -642,11 +719,18 @@ def can_install(url):
     return host == "codeberg.org" or "/releases" in p.path or host.startswith(("git.", "gitea.", "forgejo."))
 
 
+def _tag_version(tag):
+    """The version at the end of a release tag: 'blas2-1.2.0' -> (1, 2, 0), 'kh2-v3' -> (3,), 'v0.3.7' -> (0, 3, 7).
+    (Numbers earlier in the tag are usually part of the game's name.)"""
+    m = re.search(r"(\d+(?:\.\d+)*)\D*$", str(tag or ""))
+    return tuple(int(x) for x in m.group(1).split(".")[:3]) if m else None
+
+
 def release_is_newer(found, info, path, installed_tag=None):
     """Is the release find_download() found newer than the installed .apworld?
     Version numbers when both have one; else the tag Shoreline installed; else the release date
     against the file's date (so a newer build from elsewhere isn't called out of date)."""
-    have, latest = _version_tuple(info.get("world_version")), _version_tuple(found.get("tag"))
+    have, latest = _version_tuple(info.get("world_version")), _tag_version(found.get("tag"))
     if have and latest:
         return latest > have
     if installed_tag:

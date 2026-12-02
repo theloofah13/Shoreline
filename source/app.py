@@ -469,6 +469,8 @@ class Api:
                 continue
             try:
                 found = worlds.find_download(r["download"], r["name"])
+            except LookupError:
+                continue  # no download Shoreline can use for this game: a lasting answer, not a hiccup
             except Exception:
                 failed = True
                 continue
@@ -555,6 +557,21 @@ class Api:
         except Exception as e:
             return {"ok": False, "message": f"Install failed: {e}"}
         info = worlds.apworld_info(dest)
+        # An update with a new file name (sonic1-0.5.0 -> sonic1-0.6.0) would leave two copies of the game,
+        # and Archipelago won't load a game twice: older copies go to the backups too.
+        if info.get("game"):
+            cw = os.path.join(folder, "custom_worlds")
+            for fn in os.listdir(cw):
+                other = os.path.join(cw, fn)
+                if fn.lower().endswith(".apworld") and other != dest and \
+                        (worlds.apworld_info(other).get("game") or "").lower() == info["game"].lower():
+                    moved = os.path.join(self._backups, f"{time.strftime('%Y%m%d-%H%M%S')}_{fn}")
+                    try:
+                        os.makedirs(self._backups, exist_ok=True)
+                        shutil.move(other, moved)
+                        backup = backup or moved
+                    except OSError:
+                        pass
         self._settings.setdefault("installed_from", {})[name] = os.path.basename(dest)
         self._settings.setdefault("installed_tag", {})[name] = found.get("tag")
         self._forget_updates()

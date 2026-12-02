@@ -113,7 +113,16 @@ class Downloads(unittest.TestCase):
 
     def test_one_game_repo_with_renamed_files_still_works(self):
         rels = [self.rel("Polishing", ["sonic1.apworld"]), self.rel("Old", ["sonic1-0.5.0-fixed.apworld"])]
-        got = worlds._choose(rels, "Sonic the Hedgehog", "", "r", "p", is_fork=lambda: True)
+        # not a fork: one file name throughout means a repo made for this game
+        got = worlds._choose(rels, "Sonic the Hedgehog", "", "r", "p", is_fork=lambda: False)
+        self.assertEqual(got["assets"][0][0], "sonic1.apworld")
+        # a fork: only after checking the game inside the file
+        old = worlds.apworld_game
+        worlds.apworld_game = lambda url: "Sonic the Hedgehog 1"
+        try:
+            got = worlds._choose(rels, "Sonic the Hedgehog", "", "r", "p", is_fork=lambda: True)
+        finally:
+            worlds.apworld_game = old
         self.assertEqual(got["assets"][0][0], "sonic1.apworld")
 
     def test_can_install(self):

@@ -52,6 +52,7 @@ def _refuse(*_a, **_k):
 auto_forms.generate_templates = _refuse
 import app  # noqa: E402
 
+ORIGINAL = {n: getattr(app.Api, n) for n in ("install",)}  # for tests that install into a temporary folder
 for _name in ("install", "uninstall", "save_yaml", "choose_ap_folder", "host_generate", "host_start", "host_stop",
               "host_add_mine", "host_add_files", "host_remove", "host_open_folder", "host_upload", "open_text_client",
               "open_launcher", "open_url", "open_yaml"):
