@@ -476,6 +476,11 @@ class Api:
     # ------------------------------------------------------------ updates for installed APWorlds
     _UPDATES = os.path.join(SETTINGS_DIR, "update_check.json")
 
+    def _tidy(self):
+        """Keep the newest few backups of each .apworld and the newest generated games (core.prune)."""
+        core.prune(self._backups, core.KEEP_BACKUPS, core.backup_group)
+        core.prune(self._output, core.KEEP_GAMES, key=lambda n: "zip" if n.lower().endswith(".zip") else n)
+
     def _forget_updates(self):
         try:
             os.remove(self._UPDATES)
@@ -622,6 +627,7 @@ class Api:
         if backup:
             msg += f"\n\nYour previous copy was backed up to:\n{backup}"
         self._refresh_installed()
+        self._tidy()
         return {"ok": True, "message": msg, "blocked": blocked}
 
     def uninstall(self, name):
@@ -651,6 +657,7 @@ class Api:
         self._forget_updates()
         self._save()
         self._refresh_installed()
+        self._tidy()
         return {"ok": True, "gid": self._id_for_game(arch), "file": info["file"],
                 "message": f"Uninstalled {arch}. A backup copy is in:\n{backup}"}
 
@@ -720,6 +727,7 @@ class Api:
         except Exception as e:
             ok, log = False, str(e)
         if ok:
+            self._tidy()
             return {"ok": True, "message": f"Done! Game file: {os.path.basename(self._newest_game() or '')}"}
         reason = generator_error(log) or next((l for l in reversed(log.splitlines()) if "Error" in l), "Unknown problem")
         hint = " (Unlucky shuffle: just try again.)" if "FillError" in log else ""

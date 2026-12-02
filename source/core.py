@@ -84,6 +84,39 @@ def save_settings(data):
         pass
 
 
+# ---------------------------------------------------------------- tidying up
+
+KEEP_BACKUPS = 5   # newest backups kept of each .apworld
+KEEP_GAMES = 10    # newest generated multiworlds kept
+
+
+def prune(folder, keep, key=lambda name: name):
+    """Delete all but the `keep` newest files of each group in a folder (key(file name) -> group).
+    Returns the names deleted. Only plain files are touched; anything that can't be deleted stays."""
+    try:
+        names = [n for n in os.listdir(folder) if os.path.isfile(os.path.join(folder, n))]
+    except OSError:
+        return []
+    groups = {}
+    for n in names:
+        groups.setdefault(key(n), []).append(n)
+    deleted = []
+    for files in groups.values():
+        files.sort(key=lambda n: os.path.getmtime(os.path.join(folder, n)), reverse=True)
+        for n in files[keep:]:
+            try:
+                os.remove(os.path.join(folder, n))
+                deleted.append(n)
+            except OSError:
+                pass
+    return deleted
+
+
+def backup_group(name):
+    """'20261201-092429_pokemon_crystal.apworld' -> 'pokemon_crystal.apworld' (backups of one file)."""
+    return re.sub(r"^\d{8}-\d{6}_", "", name)
+
+
 # ---------------------------------------------------------------- Archipelago
 
 AP_GUESSES = [r"C:\ProgramData\Archipelago", os.path.expandvars(r"%LOCALAPPDATA%\Archipelago"),

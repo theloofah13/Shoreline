@@ -149,6 +149,33 @@ class Downloads(unittest.TestCase):
             self.assertEqual(f.read(), b"my working copy")
 
 
+class Tidying(unittest.TestCase):
+    def make(self, folder, names):
+        for i, n in enumerate(names):
+            p = os.path.join(folder, n)
+            with open(p, "w") as f:
+                f.write("x")
+            os.utime(p, (1_000_000 + i, 1_000_000 + i))  # later in the list = newer
+
+    def test_only_the_newest_backups_of_each_apworld_are_kept(self):
+        folder = tempfile.mkdtemp(dir=helpers.TEMP_HOME)
+        a = [f"2026010{i}-000000_game.apworld" for i in range(1, 9)]
+        b = ["20260101-000000_other.apworld", "20260102-000000_other.apworld"]
+        self.make(folder, a + b)
+        deleted = core.prune(folder, core.KEEP_BACKUPS, core.backup_group)
+        self.assertEqual(sorted(deleted), a[:3])
+        self.assertEqual(sorted(os.listdir(folder)), sorted(a[3:] + b))
+
+    def test_only_the_newest_generated_games_are_kept(self):
+        folder = tempfile.mkdtemp(dir=helpers.TEMP_HOME)
+        games = [f"AP_{i:03}.zip" for i in range(12)]
+        self.make(folder, games + ["notes.txt"])
+        api = helpers.make_api()
+        api._output, api._backups = folder, tempfile.mkdtemp(dir=helpers.TEMP_HOME)
+        api._tidy()
+        self.assertEqual(sorted(os.listdir(folder)), sorted(games[2:] + ["notes.txt"]))
+
+
 class BuildChecks(unittest.TestCase):
     def test_mistakes_in_games_json_are_caught(self):
         f = lambda key, **kw: {"key": key, "label": key, "help": "", **kw}
