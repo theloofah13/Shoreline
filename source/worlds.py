@@ -700,13 +700,29 @@ def zip_apworlds(zip_url):
                 if i.filename.lower().endswith(".apworld") and not i.filename.startswith("__MACOSX/")]
 
 
+MAX_APWORLD = 300 * 1024 * 1024  # the biggest real one is under 100 MB; anything far bigger is broken or hostile
+
+
+def _download(url, timeout=120, limit=MAX_APWORLD):
+    """Download a file, stopping with ValueError if it's bigger than `limit`."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"The download is bigger than {limit // (1024 * 1024)} MB, which no APWorld should be.")
+    return data
+
+
 def download_apworld(asset_url):
-    """The .apworld's bytes: a normal download, or (for 'zip+<zip url>!<path>') one file out of a .zip."""
+    """The .apworld's bytes: a normal download, or (for 'zip+<zip url>!<path>') one file out of a .zip.
+    Either way it can't be bigger than MAX_APWORLD (a file that unpacks to gigabytes is refused)."""
     if asset_url.startswith("zip+"):
         zurl, member = asset_url[4:].rsplit("!", 1)
         with zipfile.ZipFile(io.BufferedReader(_RemoteFile(zurl), buffer_size=64 * 1024)) as z:
+            if z.getinfo(member).file_size > MAX_APWORLD:
+                raise ValueError(f"That .apworld would unpack to more than {MAX_APWORLD // (1024 * 1024)} MB.")
             return z.read(member)
-    return _get(asset_url, timeout=120)
+    return _download(asset_url)
 
 
 def can_install(url):

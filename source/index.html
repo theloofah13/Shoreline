@@ -472,6 +472,8 @@ function flash(btn, text) {
   clearTimeout(btn._flash);
   btn._flash = setTimeout(() => btn.innerHTML = btn.dataset.text, 1300);
 }
+// Only http(s) links ever go into the page (links come from the community sheet, among others).
+const webLink = url => /^https?:\/\//i.test(String(url || "").trim());
 // Notes can contain [link text](https://...) - shown as a clickable link.
 const noteHtml = note => esc(note).replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
   (m, text, url) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`);
@@ -972,6 +974,7 @@ function renderSetupBar() {
 // What's wrong with a name for a new or renamed setup ("" if nothing). Names only need to be
 // different within one game: each game keeps its own setups.
 function setupNameProblem(su, name, except = null) {
+  if (name === "__proto__") return "That name can't be used. Pick another name.";
   const taken = Object.keys(su.saved).find(k => k !== except && k.toLowerCase() === name.toLowerCase());
   return taken !== undefined ? `${current.game} already has a setup called "${taken}". Pick another name.` : "";
 }
@@ -1153,7 +1156,9 @@ function visible(fld) {
 function yScalar(v) {
   if (typeof v === "boolean" || typeof v === "number") return String(v);
   if (Array.isArray(v)) return "[" + v.map(yScalar).join(", ") + "]";
-  if (/^[a-z0-9_]+$/.test(v) && !/^(true|false|yes|no|on|off|null|~)$/i.test(v)) return v;
+  // Plain words stay plain; anything YAML could read as something else (123, 0x1f, 012, yes, null...)
+  // is quoted, so it stays text.
+  if (/^[a-z_][a-z0-9_]*$/.test(v) && !/^(true|false|yes|no|on|off|null|y|n)$/i.test(v)) return v;
   return "'" + String(v).replace(/'/g, "''") + "'";
 }
 
@@ -1225,7 +1230,9 @@ function fieldYaml(f, v) {
 
 // The file is named after your slot name, e.g. "Jay.yaml".
 function fileName() {
-  const n = ($("pname").value || "").trim().replace(/[<>:"\/\\|?*\x00-\x1f]+/g, "_");  // characters Windows file names can't use
+  let n = ($("pname").value || "").trim().replace(/[<>:"\/\\|?*\x00-\x1f]+/g, "_");  // characters Windows file names can't use
+  n = n.replace(/[. ]+$/, "");                                  // nor end with
+  if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(n)) n += "_";  // names Windows keeps for devices
   return n ? `${n}.yaml` : "(enter a slot name)";
 }
 
@@ -1308,8 +1315,10 @@ async function openYaml() {
   const id = res.gid;
   persist();
   if (!state.my_games.includes(id)) state.my_games.push(id);
-  const su = setupsOf(id), base = res.file.replace(/\.ya?ml$/i, "") || "Opened";
-  const name = su.saved[base] ? uniqueSetup(su, base) : base;
+  let base = res.file.replace(/\.ya?ml$/i, "") || "Opened";
+  if (base === "__proto__") base = "Opened";
+  const su = setupsOf(id);
+  const name = Object.hasOwn(su.saved, base) ? uniqueSetup(su, base) : base;
   su.saved[name] = { name: res.name, values: vals };
   su.active = name;
   current = null;
@@ -1501,7 +1510,7 @@ function setFinderStatus(msg) {
 }
 
 function showDetail(r) {
-  const link = (url, text) => url ? `<a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">${text}</a>` : "";
+  const link = (url, text) => webLink(url) ? `<a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">${text}</a>` : "";
   const rom = r.r === true ? "Yes. You'll need your own copy of the game (a ROM or disc image) and usually an emulator. See the setup guide."
     : r.r === false ? "No." : "Unknown. Check the setup guide.";
   const installed = (r.have || "").startsWith("Installed");
@@ -1643,7 +1652,7 @@ async function fillJoin(first = false) {
     "3. Optional: the Text Client shows the room's chat, and you can ask for hints there (type !hint and an item name).",
   ];
   $("j-how").innerHTML = esc(steps.join("\n")) +
-    (info.guide ? `\n\n<a href="${esc(info.guide)}" target="_blank" rel="noopener">Open the ${esc(info.game)} setup guide</a>` : "");
+    (webLink(info.guide) ? `\n\n<a href="${esc(info.guide)}" target="_blank" rel="noopener">Open the ${esc(info.game)} setup guide</a>` : "");
 }
 
 // A room link (https://archipelago.gg/room/...) becomes the address to connect to.
@@ -1754,6 +1763,8 @@ async function start() {
     $("glossary").hidden = true;
   }
   state = await loadState();
+  if (state.settings_problem) tell("Shoreline's settings file couldn't be read (it may have been cut off by a crash), so " +
+    "Shoreline started fresh. The old file was kept here, in case it can be repaired:\n\n" + state.settings_problem);
   if (state.last && state.my_games.includes(state.last)) pick(state.last);
   else if (state.my_games.length) pick(state.my_games[0]);
   else showEmpty();

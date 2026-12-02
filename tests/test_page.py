@@ -93,7 +93,9 @@ class Page(unittest.TestCase):
         self.assertEqual(r["balatro"], ["Main", "hardcore"])
 
     def test_pop_up_lists_can_be_clicked_and_ok_messages_have_one_button(self):
-        names = {"hk": {"items": ["Mantis_Claw", "Crystal_Heart", "Crystal_Peak_Map", "Monarch_Wings"],
+        # a full list of matches, long enough to reach the options below the box
+        items = ["Mantis_Claw", "Crystal_Heart", "Crystal_Peak_Map", "Monarch_Wings"] + [f"Crystal_{i:02}" for i in range(20)]
+        names = {"hk": {"items": items,
                         "locations": [], "item_groups": [], "location_groups": [], "complete": True}}
         r = run_page("""async function TEST() {
           window.AUTO_ANSWER = false;
@@ -127,6 +129,7 @@ class Page(unittest.TestCase):
             with self.subTest(list=key):
                 self.assertTrue(r[key] and all(r[key]), f"some {key} choices are covered by other options: {r[key]}")
         self.assertEqual(r["suggested"][:2], ["Crystal_Heart", "Crystal_Peak_Map"])
+        self.assertEqual(len(r["suggested"]), 8)
         self.assertEqual(r["picked"], "Crystal_Heart")
         self.assertIn("Not_Real", r["typoHint"])
         self.assertTrue(r["okOnly"])

@@ -175,14 +175,22 @@ All code lives in `source\`. The main folder holds only what you use.
 
 ### Requirements
 
-- **Python 3.12** (on this PC: `%LOCALAPPDATA%\Programs\Python\Python312\python.exe`, which isn't on PATH)
-- Python packages:
+- **Python 3.12** or newer, on Windows. It's often not on PATH; it's usually at
+  `%LOCALAPPDATA%\Programs\Python\Python312\python.exe`.
+- Python packages, from the main folder:
   ```
-  python -m pip install pywebview pyyaml pyinstaller pillow
+  python -m pip install -r requirements.txt
   ```
-  (`pywebview` runs the window, `pyyaml` reads YAML files, `pyinstaller` packs the .exe, and
-  `pillow` is only used by `make_logo.py`.) Everything else is from Python's standard library.
-- Microsoft Edge (comes with Windows). Only needed by `make_logo.py` to draw the icon.
+  `requirements.txt` lists the tested versions:
+  - `pywebview` runs the window.
+  - `pyyaml` reads YAML files.
+  - `pyinstaller` packs the .exe.
+  - `pillow` is only used by `make_logo.py`.
+  - `ruff` checks the code.
+
+  Everything else is from Python's standard library.
+- Microsoft Edge (comes with Windows). The interface tests use it, and `make_logo.py` uses it to
+  draw the icon.
 
 ### Commands (run from `source\`)
 
@@ -214,7 +222,7 @@ un.py --all           everything (a minute or two)
 ```
 
 They also run **Ruff**, a Python checker that catches likely mistakes such as unused or misspelled
-names and common bug patterns. Install it with `python -m pip install ruff`, or run it on its own
+names and common bug patterns. It's in `requirements.txt`. You can also run it on its own
 with `python -m ruff check`. Its settings are in `ruff.toml`.
 
 The tests check that the code compiles, `games.json` is valid, hand-made games layer correctly, the

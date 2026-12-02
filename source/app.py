@@ -24,11 +24,36 @@ import yaml
 import auto_forms
 import item_names
 import worlds
+import core
 from core import (APP_NAME, AP_GUESSES, NO_WINDOW, PORT, SETTINGS_DIR, UPLOAD_PAGE, find_data_file, find_generator,
                   generator_error, load_settings, local_ip, run_generator, save_settings, yaml_players)
 
 NETWORK_ERROR = ("Couldn't reach the download site. Check your internet, or try again later (GitHub limits how often "
                  "it can be asked without an account).")
+
+
+def _plain(value, budget=None):
+    """A YAML value as plain JSON-able data (keys become text, dates text...). YAML can repeat a part
+    many times with aliases (&a / *a), so a small file can unfold into billions of values: stop at
+    200,000 by raising ValueError."""
+    budget = budget if budget is not None else [200_000]
+    budget[0] -= 1
+    if budget[0] < 0:
+        raise ValueError("too big")
+    if isinstance(value, dict):
+        return {(k if isinstance(k, str) else json.dumps(k) if isinstance(k, (bool, type(None))) else str(k)):
+                _plain(v, budget) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_plain(v, budget) for v in value]
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    return str(value)
+
+
+def _web_link(url):
+    """Only http(s) links reach the page (the sheet is edited by many people)."""
+    url = str(url or "").strip()
+    return url if re.match(r"https?://", url, re.I) else ""
 
 
 def _path(result):
@@ -113,7 +138,8 @@ class Api:
     def get_state(self):
         s = self._settings
         return {"my_games": s.get("my_games", []), "names": s.get("names", {}), "values": s.get("values", {}),
-                "last": s.get("last"), "setups": s.get("setups", {}), "ap_folder": self._ap_folder()}
+                "last": s.get("last"), "setups": s.get("setups", {}), "ap_folder": self._ap_folder(),
+                "settings_problem": core.DAMAGED}
 
     def save_state(self, state):
         with self._lock:
@@ -302,6 +328,8 @@ class Api:
 
     def _read_yaml(self, path):
         try:
+            if os.path.getsize(path) > 2_000_000:
+                return {"error": "That file is too big to be a player's YAML (over 2 MB)."}
             with open(path, encoding="utf-8-sig") as f:
                 docs = [d for d in yaml.safe_load_all(f) if d is not None]
         except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
@@ -334,9 +362,14 @@ class Api:
                 notes.append(f"Shoreline can't edit '{k}', so it was left out.")
         if isinstance(section, dict):
             section = {k: v for k, v in section.items() if k not in ("triggers", "linked_options", "requires")}
+        if section is not None and not isinstance(section, dict):
+            notes.append(f"The file's options for {game} aren't written as a list of options, so none were loaded.")
         name = doc.get("name")
-        # YAML can hold things JSON can't (dates, true/false as keys...): turn them into plain text.
-        options = json.loads(json.dumps(section if isinstance(section, dict) else {}, default=str))
+        try:
+            options = _plain(section if isinstance(section, dict) else {})
+        except ValueError:
+            return {"error": "That file repeats parts of itself so many times that it would take up an enormous "
+                             "amount of memory, so it wasn't opened."}
         return {"file": os.path.basename(path), "name": "" if name is None else str(name), "game": game, "gid": gid,
                 "options": options, "notes": notes}
 
@@ -434,7 +467,8 @@ class Api:
     def _row(self, r, idx):
         have, rom, info = self._answers_for(r)
         return {"n": r["name"], "s": r["stability"], "c": r["pr"].lower() == "core", "a": r["adult"],
-                "l": r["links_text"], "d": r["download"], "g": r["guide"], "p": r["support"], "o": r["notes"],
+                "l": r["links_text"], "d": _web_link(r["download"]), "g": _web_link(r["guide"]),
+                "p": _web_link(r["support"]), "o": r["notes"],
                 "x": r["disclosures"], "r": rom, "have": have, "id": self._curated.get(r["name"]),
                 "i": r["pr"].lower() != "core" and worlds.can_install(r["download"]),
                 "gid": self._game_id(r, info, idx)}
@@ -725,7 +759,33 @@ class Api:
         return True
 
 
+def already_running(name="Local\\ShorelineYamlMaker"):
+    """True if another Shoreline is open (a Windows named mutex; it lasts while this process runs)."""
+    global _INSTANCE
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        handle = k32.CreateMutexW(None, False, name)
+        if k32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            return True
+        _INSTANCE = handle
+    except (OSError, AttributeError):
+        pass
+    return False
+
+
+_INSTANCE = None
+
+
 def main():
+    if already_running():
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, "Shoreline is already open. Look for its window on the taskbar.",
+                                             APP_NAME, 0x40)
+        except (OSError, AttributeError):
+            pass
+        return
     page = find_data_file("index.html")
     with open(find_data_file("games.json"), encoding="utf-8") as f:
         data = json.load(f)

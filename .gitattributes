@@ -1,0 +1,7 @@
+# Keep text files with LF line endings in the repo and on checkout, so building (which rewrites
+# index.html) doesn't show unchanged files as modified, and git doesn't warn about line endings.
+* text=auto eol=lf
+*.exe binary
+*.ico binary
+*.ttf binary
+*.woff2 binary

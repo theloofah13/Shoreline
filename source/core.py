@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 APP_NAME = "Shoreline"
 PORT = 38281  # Archipelago's standard server port
@@ -38,12 +39,32 @@ SETTINGS_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), 
 SETTINGS_FILE = os.path.join(SETTINGS_DIR, "settings.json")
 
 
+DAMAGED = None  # where a damaged settings file was moved to (the app tells the person once)
+
+
 def load_settings():
+    """The saved settings. A file that can't be read (e.g. cut off by a crash or power cut) is moved
+    aside, not overwritten, and each good start also keeps a copy as 'settings (last opened).json'."""
+    global DAMAGED
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as f:
             s = json.load(f)
-    except (OSError, ValueError):
+        if not isinstance(s, dict):
+            raise ValueError("not a settings file")
+        try:
+            shutil.copyfile(SETTINGS_FILE, os.path.join(SETTINGS_DIR, "settings (last opened).json"))
+        except OSError:
+            pass
+    except FileNotFoundError:
         s = {}
+    except (OSError, ValueError, UnicodeDecodeError):
+        s = {}
+        moved = os.path.join(SETTINGS_DIR, f"settings (damaged {time.strftime('%Y-%m-%d %H%M%S')}).json")
+        try:
+            os.replace(SETTINGS_FILE, moved)
+            DAMAGED = moved
+        except OSError:
+            DAMAGED = SETTINGS_FILE
     # Each game remembers its own slot name. Very old versions kept one name for every game:
     # it goes to the game that was open last.
     if "names" not in s:

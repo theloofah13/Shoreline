@@ -1,0 +1,7 @@
+# What Shoreline needs to run from source, build the .exe, and check the code
+# (python -m pip install -r requirements.txt). These versions are the ones it's tested with.
+pywebview>=6.2,<7
+PyYAML>=6.0,<7
+pyinstaller>=6.22,<7
+pillow>=13,<14
+ruff>=0.17,<1
