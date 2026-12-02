@@ -236,6 +236,10 @@
   .status.muted { color: var(--muted); }
   .status.err { color: var(--err); }
   .status.fresh { animation: fadein .35s ease-out; }
+  /* shown while settings can't be saved */
+  .savewarn { position: sticky; top: 0; z-index: 50; background: #c0392b; color: #fff; padding: 8px 28px; font-size: 14.5px;
+    font-weight: 400; box-shadow: 0 2px 10px rgba(0,0,0,.3); animation: fadein .25s ease-out; }
+  .savewarn[hidden] { display: none; }
   .status a, .linkish { color: var(--link); text-decoration: underline; cursor: pointer; background: none; border: 0; padding: 0; font: inherit; }
   .note { color: var(--muted); font-size: 13px; margin-top: 10px; }
   .note a { color: var(--link); font-weight: 500; text-decoration: underline; }
@@ -294,6 +298,7 @@
 </style>
 </head>
 <body>
+<div class="savewarn" id="savewarn" role="alert" hidden></div>
 <header class="top">
   <div class="logo" aria-hidden="true"><!--LOGO--><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
 <clipPath id="r"><rect width="256" height="256" rx="56"/></clipPath>
@@ -483,6 +488,13 @@ document.addEventListener("click", e => {
   if (a && api) { e.preventDefault(); api.open_url(a.href); }
 });
 
+// Something failed that has no message of its own (e.g. a file that couldn't be read or written):
+// say so, rather than a button that silently does nothing.
+window.addEventListener("unhandledrejection", e => {
+  const why = String(e.reason && (e.reason.message || e.reason) || "unknown problem").split("\n")[0].slice(0, 200);
+  setStatus(`Something went wrong: ${why}`, "err");
+});
+
 // ask("Remove it?", "Remove") -> true/false;  tell("Something happened.") just shows a message.
 function ask(message, yes = "OK", no = "Cancel") {
   return new Promise(resolve => {
@@ -555,8 +567,14 @@ function persist() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const s = { my_games: state.my_games, names: state.names, values: state.values, last: state.last, setups: state.setups };
-    api.save_state(s);
+    api.save_state(s).then(r => showSaveProblem(r && r.error)).catch(e => showSaveProblem(String(e && e.message || e)));
   }, 150);
+}
+function showSaveProblem(error) {
+  const bar = $("savewarn");
+  bar.hidden = !error;
+  if (error) bar.textContent = "⚠ Shoreline can't save your settings, so changes will be lost when it closes. " +
+    "Check that the settings folder isn't read-only or full. (" + error + ")";
 }
 
 /* ------------------------------------------------------------------ games: forms and defaults */
@@ -1270,6 +1288,7 @@ $("save").onclick = async () => {
   if (!needName()) return;
   const saved = await api.save_yaml(fileName(), buildYaml());
   if (!saved) return;
+  if (saved.error) { setStatus(saved.error, "err"); return; }
   setStatus(`Saved ${saved}`);
   flash($("save"), "Saved! ✔");
 };
@@ -1707,13 +1726,14 @@ function showHost(st) {
   $("h-gen").disabled = !n || st.dupes.length > 0;
   $("h-start").disabled = !st.game_file || st.running;
   $("h-stop").disabled = !st.running;
-  $("h-info").innerHTML = st.running
+  $("h-info").innerHTML = (st.leftover ? "<b>This server was started by an earlier Shoreline</b> that closed without " +
+      "stopping it, and it's still running. Press Stop to end it, or keep using it.\n\n" : "") + (st.running
     ? `The server is running in its own window. Friends connect with:\n\n• On this PC: <b>localhost:${st.port}</b>\n` +
       (st.ip ? `• On your home network: <b>${esc(st.ip)}:${st.port}</b>\n` : "") +
       `• Over the internet: your public IP address and port ${st.port}. That needs port ${st.port} forwarded on your ` +
       "router; if that's a hassle, use the upload button below.\n\nKeep this PC on while you play. Close the server " +
       "window or press Stop to end it."
-    : st.game_file ? `Ready to host: <b>${esc(st.game_file)}</b>` : "Generate the game first.";
+    : st.game_file ? `Ready to host: <b>${esc(st.game_file)}</b>` : "Generate the game first.");
   hostState = st;
 }
 let hostState = null;
@@ -1763,8 +1783,9 @@ async function start() {
     $("glossary").hidden = true;
   }
   state = await loadState();
-  if (state.settings_problem) tell("Shoreline's settings file couldn't be read (it may have been cut off by a crash), so " +
-    "Shoreline started fresh. The old file was kept here, in case it can be repaired:\n\n" + state.settings_problem);
+  if (state.settings_problem) tell("Some or all of Shoreline's settings couldn't be read (the file may have been cut off " +
+    "by a crash, or edited by hand), so Shoreline reset what it couldn't read. A copy of the old file was kept here, in " +
+    "case it can be repaired:\n\n" + state.settings_problem);
   if (state.last && state.my_games.includes(state.last)) pick(state.last);
   else if (state.my_games.length) pick(state.my_games[0]);
   else showEmpty();

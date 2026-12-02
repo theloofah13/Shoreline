@@ -52,7 +52,7 @@ def _refuse(*_a, **_k):
 auto_forms.generate_templates = _refuse
 import app  # noqa: E402
 
-ORIGINAL = {n: getattr(app.Api, n) for n in ("install",)}  # for tests that install into a temporary folder
+ORIGINAL = {n: getattr(app.Api, n) for n in ("install", "host_add_files", "save_yaml", "host_stop")}  # used on temp folders only
 for _name in ("install", "uninstall", "save_yaml", "choose_ap_folder", "host_generate", "host_start", "host_stop",
               "host_add_mine", "host_add_files", "host_remove", "host_open_folder", "host_upload", "open_text_client",
               "open_launcher", "open_url", "open_yaml"):
@@ -103,7 +103,9 @@ setInterval(() => { const m = document.getElementById("askm");
 """
 
 FINISH = """
-window.addEventListener("unhandledrejection", e => report({ error: String(e.reason && e.reason.stack || e.reason) }));
+// (a test that causes an error on purpose sets window.EXPECT_ERRORS, to check how the page handles it)
+window.addEventListener("unhandledrejection", e => window.EXPECT_ERRORS ||
+  report({ error: String(e.reason && e.reason.stack || e.reason) }));
 window.onerror = m => report({ error: String(m) });
 function report(obj) { if (document.getElementById("result")) return;
   const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = JSON.stringify(obj);

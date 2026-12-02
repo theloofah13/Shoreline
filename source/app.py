@@ -32,6 +32,9 @@ NETWORK_ERROR = ("Couldn't reach the download site. Check your internet, or try 
                  "it can be asked without an account).")
 
 
+TOO_DEEP = "That file is nested too deeply (lists inside lists, hundreds of levels down) to be a player's YAML."
+
+
 def _plain(value, budget=None):
     """A YAML value as plain JSON-able data (keys become text, dates text...). YAML can repeat a part
     many times with aliases (&a / *a), so a small file can unfold into billions of values: stop at
@@ -48,6 +51,16 @@ def _plain(value, budget=None):
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     return str(value)
+
+
+def _is_archipelago_server(pid):
+    """Is this process id a running ArchipelagoServer.exe? (Checks the name, since ids get reused.)"""
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/FO", "CSV", "/NH"], capture_output=True,
+                             text=True, timeout=10, creationflags=NO_WINDOW).stdout
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+    return out.lower().startswith('"archipelagoserver.exe"')
 
 
 def _web_link(url):
@@ -146,7 +159,8 @@ class Api:
             for k in ("my_games", "names", "values", "last", "setups"):
                 if k in state:
                     self._settings[k] = state[k]
-            save_settings(self._settings)
+            error = save_settings(self._settings)
+        return {"error": error} if error else {"ok": True}
 
     def get_library(self):
         """What the page shows before a game is opened: the glossary and the hand-made games' names."""
@@ -227,8 +241,11 @@ class Api:
             return None
         if not os.path.splitext(path)[1]:
             path += ".yaml"
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+        try:
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        except OSError as e:
+            return {"error": f"Couldn't save {os.path.basename(path)}: {e.strerror or e}. Try another folder."}
         self._settings["save_dir"] = os.path.dirname(path)
         self._save()
         return os.path.basename(path)
@@ -334,6 +351,8 @@ class Api:
                 docs = [d for d in yaml.safe_load_all(f) if d is not None]
         except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
             return {"error": f"Couldn't read that file:\n{e}"}
+        except RecursionError:
+            return {"error": TOO_DEEP}
         if not docs or not isinstance(docs[0], dict):
             return {"error": "That file doesn't look like an Archipelago YAML."}
         doc, notes = docs[0], []
@@ -367,6 +386,8 @@ class Api:
         name = doc.get("name")
         try:
             options = _plain(section if isinstance(section, dict) else {})
+        except RecursionError:
+            return {"error": TOO_DEEP}
         except ValueError:
             return {"error": "That file repeats parts of itself so many times that it would take up an enormous "
                              "amount of memory, so it wasn't opened."}
@@ -666,8 +687,20 @@ class Api:
         zips = glob.glob(os.path.join(self._output, "*.zip"))
         return max(zips, key=os.path.getmtime) if zips else None
 
+    def _leftover_server(self):
+        """The process id of a server an earlier Shoreline started and didn't stop (e.g. it was force-closed),
+        if that very server is still running. Only a server Shoreline started is ever recognised."""
+        pid = self._settings.get("server_pid")
+        if not pid or (self._server and self._server.pid == pid):
+            return None
+        if _is_archipelago_server(pid):
+            return pid
+        self._settings.pop("server_pid", None)
+        self._save()
+        return None
+
     def _running(self):
-        return bool(self._server and self._server.poll() is None)
+        return bool(self._server and self._server.poll() is None) or bool(self._leftover_server())
 
     def host_state(self):
         os.makedirs(self._players, exist_ok=True)
@@ -683,7 +716,8 @@ class Api:
                 seen.add(n.lower())
         game = self._newest_game()
         running = self._running()
-        return {"players": players, "dupes": sorted(dupes), "files": [os.path.basename(p) for p in files],
+        leftover = bool(self._leftover_server())
+        return {"leftover": leftover, "players": players, "dupes": sorted(dupes), "files": [os.path.basename(p) for p in files],
                 "game_file": os.path.basename(game) if game else None, "running": running, "port": PORT,
                 "ip": local_ip() if running else None}
 
@@ -698,9 +732,24 @@ class Api:
                                                 file_types=("YAML files (*.yaml;*.yml)", "All files (*.*)")) or []
         os.makedirs(self._players, exist_ok=True)
         for p in paths:
-            dest = os.path.join(self._players, os.path.basename(p))
-            if os.path.abspath(p) != os.path.abspath(dest):
-                shutil.copy2(p, dest)
+            if os.path.dirname(os.path.abspath(p)) == os.path.abspath(self._players):
+                continue  # already in the game
+            try:
+                with open(p, "rb") as f:
+                    data = f.read()
+            except OSError:
+                continue
+            # Friends' files often share a name (Player.yaml): never overwrite another player's file.
+            stem, ext = os.path.splitext(os.path.basename(p))
+            dest, n = os.path.join(self._players, stem + ext), 2
+            while os.path.exists(dest):
+                with open(dest, "rb") as f:
+                    if f.read() == data:
+                        break  # the very same file again: nothing to add
+                dest, n = os.path.join(self._players, f"{stem} ({n}){ext}"), n + 1
+            else:
+                with open(dest, "wb") as f:
+                    f.write(data)
         return self.host_state()
 
     def host_remove(self, files):
@@ -743,12 +792,19 @@ class Api:
         # the server gets its own window you can watch
         self._server = subprocess.Popen([exe, game, "--port", str(PORT)], cwd=os.path.dirname(exe),
                                         creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+        self._settings["server_pid"] = self._server.pid  # so a later Shoreline can find it if this one is killed
+        self._save()
         return self.host_state()
 
     def host_stop(self):
-        if self._running():
+        leftover = self._leftover_server()
+        if leftover:
+            subprocess.run(["taskkill", "/PID", str(leftover), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW)
+        if self._server and self._server.poll() is None:
             self._server.terminate()
         self._server = None
+        self._settings.pop("server_pid", None)
+        self._save()
         return self.host_state()
 
     def host_upload(self):

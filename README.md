@@ -80,13 +80,16 @@ open Archipelago's **Text Client** (for the chat and hints), already connecting 
 Press **Host a game** at the top.
 
 1. Add YAMLs: your own with one click, plus your friends' files.
-   Shoreline warns you if two players share a slot name.
+   Shoreline warns you if two players share a slot name. Files with the same name (two
+   `Player.yaml`s) are both kept: the second becomes `Player (2).yaml`.
 2. **Generate** makes the multiworld.
 3. **Start server** runs `ArchipelagoServer.exe` on port **38281** in its own console window.
    Shoreline shows the address to connect to: `localhost` on your PC, or your local network
    address for others on your Wi-Fi. Friends outside your home need port forwarding, or use the
    **upload to archipelago.gg** option, which opens the upload page and shows you the game file.
-4. Closing Shoreline while the server runs asks first, because closing it stops the server.
+4. Closing Shoreline while the server runs asks first, because closing it stops the server. If
+   Shoreline was closed some other way (a crash, or End task in Task Manager), the server keeps
+   running. The next time you open **Host a game**, Shoreline says so, and **Stop** ends it.
 
 ---
 
@@ -119,8 +122,13 @@ Shoreline changes Archipelago's own files in only two places: it puts APWorlds i
   `settings.json`, and rename that copy to `settings.json`.
 - **Damaged settings:** if `settings.json` can't be read (for example after a crash or power cut
   while saving), Shoreline doesn't overwrite it. It moves it aside as
-  `settings (damaged <date> <time>).json`, starts fresh, and tells you. You can then restore
-  `settings (last opened).json` as above.
+  `settings (damaged <date> <time>).json`, starts fresh, and tells you. If only some parts are
+  wrong (for example after editing the file by hand), Shoreline resets just those parts, keeps a
+  copy of the old file under the same kind of name, and tells you. Either way, you can then
+  restore `settings (last opened).json` as above.
+- **If settings can't be saved** (the folder is read-only or full, or another program has locked
+  the file), a red bar at the top says so. It disappears once saving works again. Until then,
+  changes are lost when Shoreline closes.
 - **Your YAML files** are saved wherever you choose, and Shoreline never deletes them. To edit one
   again later, use **Open a YAML**.
 - **An APWorld you replaced or uninstalled** is in `apworld_backups\`, named like

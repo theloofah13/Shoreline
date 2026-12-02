@@ -70,18 +70,59 @@ def load_settings():
     if "names" not in s:
         old, last = s.pop("name", ""), s.get("last")
         s["names"] = {last: old} if old and last else {}
+    if _repair(s) and DAMAGED is None:
+        # Some parts had the wrong shape (e.g. the file was edited by hand): they were reset; keep the original.
+        kept = os.path.join(SETTINGS_DIR, f"settings (damaged {time.strftime('%Y-%m-%d %H%M%S')}).json")
+        try:
+            shutil.copyfile(SETTINGS_FILE, kept)
+            DAMAGED = kept
+        except OSError:
+            DAMAGED = SETTINGS_FILE
     return s
 
 
+def _repair(s):
+    """Reset the parts of the settings that don't have the shape Shoreline expects. True if any were."""
+    text = lambda v: isinstance(v, str)
+    table = lambda v, ok: isinstance(v, dict) and all(text(k) and ok(x) for k, x in v.items())
+    setup = lambda v: isinstance(v, dict) and text(v.get("active")) and table(v.get("saved"), lambda x: isinstance(x, dict))
+    shapes = {
+        "my_games": lambda v: isinstance(v, list) and all(text(x) for x in v),
+        "names": lambda v: table(v, text),
+        "values": lambda v: table(v, lambda x: isinstance(x, dict)),
+        "setups": lambda v: table(v, setup),
+        "last": lambda v: v is None or text(v),
+        "ap_folder": lambda v: v is None or text(v),
+        "save_dir": lambda v: v is None or text(v),
+        "join_address": text,
+        "installed_from": lambda v: table(v, text),
+        "installed_tag": lambda v: table(v, lambda x: x is None or text(x)),
+        "auto_notes": lambda v: table(v, text),
+        "server_pid": lambda v: v is None or isinstance(v, int),
+    }
+    bad = [k for k, ok in shapes.items() if k in s and not ok(s[k])]
+    for k in bad:
+        del s[k]
+    if "names" not in s:
+        s["names"] = {}
+    return bool(bad)
+
+
 def save_settings(data):
-    try:
-        os.makedirs(SETTINGS_DIR, exist_ok=True)
-        tmp = SETTINGS_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-        os.replace(tmp, SETTINGS_FILE)  # never leaves a half-written file behind
-    except OSError:
-        pass
+    """Save the settings. Returns None, or what went wrong (so the person can be told)."""
+    error = None
+    for attempt in range(4):
+        try:
+            os.makedirs(SETTINGS_DIR, exist_ok=True)
+            tmp = SETTINGS_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, SETTINGS_FILE)  # never leaves a half-written file behind
+            return None
+        except OSError as e:
+            error = e.strerror or str(e)
+            time.sleep(0.15 * (attempt + 1))
+    return f"{error} ({SETTINGS_FILE})"
 
 
 # ---------------------------------------------------------------- tidying up
