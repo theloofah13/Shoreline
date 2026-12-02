@@ -100,9 +100,10 @@ Everything it saves lives in **`%APPDATA%\ArchipelagoYamlMaker\`**:
 | `games_sheet_cache.json` | Cached copy of the community games list (refreshed every 24 hours, or with **Refresh list**) |
 | `names_builtin.json`, `names\` | Item and location names for the suggestions (refreshed weekly / when a game's APWorld changes) |
 | `update_check.json` | The last check for APWorld updates (at most every 12 hours) |
-| `apworld_backups\` | APWorlds that were replaced or uninstalled. Nothing is deleted; it's moved here |
+| `apworld_backups\` | APWorlds that were replaced or uninstalled. The 5 newest backups of each are kept |
 | `multiworld\players\` | YAMLs collected for hosting |
-| `multiworld\output\` | Generated multiworld `.zip` files |
+| `multiworld\output\` | Generated multiworld `.zip` files (the 10 newest are kept) |
+| `settings (last opened).json` | A copy of your settings from the last time Shoreline started fine |
 
 Shoreline changes Archipelago's own files in only two places: it puts APWorlds into
 `custom_worlds\` when you install, and it removes a game's options template from
@@ -211,15 +212,21 @@ All code lives in `source\`. The main folder holds only what you use.
 Run the tests after a change, from the main folder:
 
 ```
-python tests
-un.py                 basics, logic and the interface (about 10 seconds)
-python tests
-un.py --archipelago   also: Archipelago's generator accepts the YAMLs Shoreline writes
-python tests
-un.py --online        also: real downloads for games with tricky download links
-python tests
-un.py --all           everything (a minute or two)
+python tests\run.py                 basics, logic and the interface (about 20 seconds)
+python tests\run.py --archipelago   also: Archipelago's generator accepts the YAMLs Shoreline writes
+python tests\run.py --online        also: real downloads for games with tricky download links
+python tests\run.py --all           everything above (a few minutes)
+python tests\run.py --real-app      also: the built Shoreline.exe itself (build it first)
 ```
+
+`--real-app` starts the real `Shoreline.exe` a few times, with its own temporary settings, and drives
+it through WebView2's debugging port (`tests\cdp.py`). **Its windows appear on the screen for about a
+minute.** It covers:
+- a new PC with no Archipelago and no internet;
+- settings surviving a normal close;
+- the games list loading;
+- a real "Check with Archipelago" and the Text Client starting with the right room and name;
+- a second Shoreline only saying it's already open.
 
 They also run **Ruff**, a Python checker that catches likely mistakes such as unused or misspelled
 names and common bug patterns. It's in `requirements.txt`. You can also run it on its own
