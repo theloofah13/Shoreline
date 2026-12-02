@@ -109,6 +109,34 @@ Shoreline changes Archipelago's own files in only two places: it puts APWorlds i
 `custom_worlds\` when you install, and it removes a game's options template from
 `Players\Templates\` when you uninstall that game.
 
+### Backup and recovery
+
+- **Backing up your settings:** close Shoreline, then copy `settings.json` from
+  `%APPDATA%\ArchipelagoYamlMaker\` somewhere safe. That one file holds your games, setups, slot
+  names and options. To restore it, close Shoreline and copy it back.
+- **Automatic copy:** every time Shoreline starts fine, it saves a copy called
+  `settings (last opened).json`. If your settings ever go wrong, close Shoreline, delete
+  `settings.json`, and rename that copy to `settings.json`.
+- **Damaged settings:** if `settings.json` can't be read (for example after a crash or power cut
+  while saving), Shoreline doesn't overwrite it. It moves it aside as
+  `settings (damaged <date> <time>).json`, starts fresh, and tells you. You can then restore
+  `settings (last opened).json` as above.
+- **Your YAML files** are saved wherever you choose, and Shoreline never deletes them. To edit one
+  again later, use **Open a YAML**.
+- **An APWorld you replaced or uninstalled** is in `apworld_backups\`, named like
+  `20261201-092429_pokemon_crystal.apworld` (the date and time it was backed up). To put it back:
+  1. Close Archipelago.
+  2. Copy the file into Archipelago's `custom_worlds\` folder.
+  3. Remove the date and time from the start of the name.
+  4. If a newer copy of the same game is in `custom_worlds\`, move it out, because Archipelago
+     can't load the same game twice.
+
+  Shoreline keeps the 5 newest backups of each APWorld.
+- **Generated games** in `multiworld\output\` are kept until there are more than 10. Copy any you
+  want to keep for good somewhere else.
+- **The code** is in git. Every change is a commit, and each release is tagged (v1.0, v1.1 …), so
+  any earlier version can be restored.
+
 ---
 
 ## How it works
@@ -291,6 +319,37 @@ with `"advanced": true` only write options you changed. `build.py` refuses to bu
 mistake, such as a default that isn't one of the choices or a key used twice. Option names and
 values must match the game's APWorld exactly. Check them against the APWorld's code, not
 from memory.
+
+---
+
+## Known limitations
+
+- **Windows only.** Shoreline uses Windows' built-in Edge engine (WebView2) for its window, and
+  Archipelago's Windows programs. It has been tested on Windows 11. Windows 10 should work but
+  hasn't been tested yet.
+- **Some games can't be installed with one click.** About 30 games on the community list (out of
+  nearly 900) can't be. Most only have a download on Discord, itch.io or a mod site, and a few
+  link to a project that's gone. For those, use **Open download page** and put the `.apworld` in
+  Archipelago's `custom_worlds\` folder yourself.
+- **APWorlds are programs that Archipelago runs.** Shoreline checks that it's installing the right
+  game's file, from the link on the community list, and asks first. It can't check that the file
+  is safe, so only install games from sources you trust.
+- **Item and location name suggestions:**
+  - Games built into Archipelago have complete lists, downloaded from archipelago.gg.
+  - Installed community games that don't need a ROM get their names from a quick test game, so
+    their lists can miss a few names. Shoreline only suggests names for those and never flags a
+    name as wrong.
+  - Other games have no suggestions.
+- **Hand-written labels and help** exist for only a few games. Every other game uses
+  Archipelago's own option names and descriptions.
+- **Weighted random** works for dropdowns only. On/off switches and numbers can be set to plain
+  🎲 Random. Opening a YAML that gives them odds sets them to plain Random, and Shoreline tells you.
+- **Opening a YAML** loads one player and one game. If a file holds several players, or picks a
+  random game, Shoreline opens the first player and the likeliest game. `triggers`,
+  `linked_options` and `requires` can't be edited, so they're left out, and Shoreline tells you.
+- **One Shoreline at a time.** Opening it a second time only shows "already open".
+- **Hosting:** friends outside your home network need port 38281 forwarded on your router, or use
+  the upload to archipelago.gg instead.
 
 ---
 
