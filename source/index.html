@@ -92,8 +92,8 @@
     background: #fff; color: #000; border: 1px solid #000; border-radius: 3px; padding: 5px 7px; font: 400 14px var(--body); }
   input[type=text] { flex: 1; }
   input:focus, textarea:focus, .dd-btn:focus-visible { outline: 3px solid var(--yellow); outline-offset: 0; }
-  .err { display: inline-block; background: #f0de94; color: #000; border-radius: 4px; padding: 2px 10px; font-size: 13px; font-weight: 400; }
-  .err:empty { display: none; }
+  .field-err { display: inline-block; background: #f0de94; color: #000; border-radius: 4px; padding: 2px 10px; font-size: 13px; font-weight: 400; }
+  .field-err:empty { display: none; }
 
   details.group { padding: 2px 0; }
   details.group > summary { cursor: pointer; list-style: none; padding: 6px 0 4px;
@@ -234,7 +234,9 @@
   .status { font-size: 14px; min-height: 20px; margin-top: 10px; font-weight: 400; white-space: pre-line;
     color: var(--link); text-shadow: 1px 1px 1px rgba(0,0,0,.4); overflow-wrap: anywhere; }
   .status.muted { color: var(--muted); }
-  .status.err { color: var(--err); }
+  /* errors: white on dark red, readable on any background */
+  .status.err { color: #fff; background: rgba(140, 20, 20, .78); border-radius: 4px; padding: 5px 10px; text-shadow: none; }
+  .status.err a, .status.err .linkish { color: #ffe9a8; }
   .status.fresh { animation: fadein .35s ease-out; }
   /* shown while settings can't be saved */
   .savewarn { position: sticky; top: 0; z-index: 50; background: #c0392b; color: #fff; padding: 8px 28px; font-size: 14.5px;
@@ -805,7 +807,7 @@ function renderForm() {
       <button class="btn secondary" id="remove">Remove</button></div>
     <div class="name-row"><label for="pname">Player name</label>
       <input type="text" id="pname" maxlength="16" placeholder="Your slot name" value="${esc(state.names[current.id] || "")}"></div>
-    <div class="err" id="nameerr"></div>
+    <div class="field-err" id="nameerr"></div>
     <div class="setup-row"><span>Setup</span><span id="setup-dd"></span>
       <button class="linkish" id="setup-blank">New setup…</button>
       <button class="linkish" id="setup-new">Duplicate…</button>

@@ -15,6 +15,7 @@ COMMON = ["progression_balancing", "accessibility", "start_inventory", "start_in
           "non_local_items", "start_hints", "start_location_hints", "exclude_locations", "priority_locations"]
 SKIP = {"item_links", "plando_items", "plando_connections", "plando_texts", "plando_bosses", "plando_charms"}
 RANDOM_KEYS = re.compile(r"^random(?:-low|-high|-range-\d+-\d+)?$")
+OPTION_NAME = re.compile(r"[a-z0-9_\-'.]+")  # how Archipelago writes a choice's name (king's_pass, heat_man)
 COMMON_HELP = {
     "start_inventory": "Items you start the game with, one per line. Add ': 2' for more than one. Names must match exactly.",
     "start_inventory_from_pool": "Like 'start inventory', but the items are taken out of the pool and replaced with filler.",
@@ -190,20 +191,23 @@ def _field(key, doc, vals):
             f["specials"] = specials  # presets like 'vanilla' (-1) that sit outside the number range
         return f
     keys = [k for k, w, c in named]
+    # A choice whose default is random: every named choice weighted 0 and "random" (or random-low...) 50.
+    rand = next((k for k, w, c in weights if w == 50 and isinstance(k, str) and RANDOM_KEYS.match(k)), None)
+    random_default = rand is not None and not any(w for k, w, c in named)
     if sorted(str(k).lower() for k in keys) == ["false", "true"]:
-        return {**base, "type": "toggle", "def": str(best).lower() == "true"}
+        return {**base, "type": "toggle", "def": rand if random_default else str(best).lower() == "true"}
     # A dict default printed as "Name: number" lines (filler weights, starting items...), not choices.
-    # Template choices always weight the default 50 and everything else 0; dicts have real amounts.
+    # Template choices weight the default 50 and everything else 0 (or all 0 when the default is random);
+    # dicts have real amounts. Choice names look like option names: king's_pass, heat_man, red.
     nonzero = [w for k, w, c in named if w]
-    looks_like_amounts = nonzero != [50] or any(w not in (0, 50) for k, w, c in named)
-    if len(keys) > 1 and (looks_like_amounts or
-                          any(isinstance(k, str) and not re.fullmatch(r"[a-z0-9_\-]+", k) for k in keys)):
+    looks_like_amounts = not random_default and (nonzero != [50] or any(w not in (0, 50) for k, w, c in named))
+    if len(keys) > 1 and (looks_like_amounts or any(isinstance(k, str) and not OPTION_NAME.fullmatch(k) for k in keys)):
         return {**base, "type": "numbers", "min": 0, "max": 1000, "full": True,
                 "entries": [[str(k), w] for k, w, c in named]}
-    if len(keys) == 1 and isinstance(keys[0], str) and not re.fullmatch(r"[a-z0-9_\-]+", keys[0]):
-        return {**base, "type": "text", "def": keys[0]}  # free text (e.g. a phrase)
+    if len(keys) == 1 and isinstance(keys[0], str) and not OPTION_NAME.fullmatch(keys[0]):
+        return {**base, "type": "text", "def": keys[0]}  # free text (e.g. a phrase like "EMERALD SECRET")
     opts = [[k, str(k).replace("_", " ").capitalize()] for k in keys]
-    return {**base, "type": "choice", "options": opts, "def": best}
+    return {**base, "type": "choice", "options": opts, "def": rand if random_default else best}
 
 
 # ---------------------------------------------------------------- hand-made forms on top of templates
