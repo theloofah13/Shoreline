@@ -208,7 +208,11 @@
   .names-hint.warn { color: #000; background: #f0de94; border-radius: 4px; padding: 2px 8px; justify-self: start; }
   .names-hint:empty { display: none; }
 
-  /* join a game */
+  /* connect to a game (was "Join a game") */
+  .modal-sub { margin: 2px 0 0; font-style: italic; font-size: 13px; color: var(--muted); }
+  .room-row { display: flex; gap: 8px; margin-top: 8px; }
+  .room-row input { flex: 1; min-width: 0; }
+  .room-row .btn { margin-top: 0; width: auto; display: inline-block; }
   .join-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; margin: 14px 0 4px; }
   .join-grid label { font-weight: 400; }
   .host-info a { color: var(--link); font-weight: 500; }
@@ -317,7 +321,7 @@
   <h1>Shore<span>line</span></h1>
   <p>A YAML maker for Archipelago: add your games, set your options, save your YAML.</p>
   <div class="top-actions"><button class="btn secondary" id="open-yaml">Open a YAML</button>
-    <button class="btn secondary" id="join-open">Join a game</button>
+    <button class="btn secondary" id="join-open">Connect</button>
     <button class="btn secondary" id="host-open">Host a game</button></div>
 </header>
 <div class="intro">
@@ -371,13 +375,14 @@
   </div>
 </div>
 
-<!-- Join a game -->
+<!-- Connect to a game -->
 <div class="modal" id="join" hidden>
   <div class="card" style="width:min(720px,100%)" role="dialog" aria-modal="true" aria-labelledby="join-title">
-    <div class="modal-top"><h2 id="join-title">Join a game</h2>
+    <div class="modal-top"><h2 id="join-title">Connect to a game</h2>
       <div class="btns"><button class="btn secondary" id="join-close">Close</button></div></div>
+    <p class="modal-sub">For a game that's already been generated and is running, on someone's PC or on archipelago.gg.</p>
     <div class="join-grid">
-      <label for="j-addr">Room</label><input type="text" id="j-addr" placeholder="archipelago.gg:38281, or the room's link">
+      <label for="j-addr">Room</label><input type="text" id="j-addr" placeholder="localhost:38281, or an archipelago.gg room link">
       <span>Game</span><span id="j-game-dd"></span>
       <label for="j-name">Slot name</label><input type="text" id="j-name" maxlength="16">
       <label for="j-pass">Password</label><input type="text" id="j-pass" placeholder="Only if the host set one">
@@ -414,8 +419,13 @@
         <button class="btn secondary" id="h-start">Start the server</button>
         <button class="btn secondary" id="h-stop">Stop the server</button>
         <div class="host-info" id="h-info"></div>
-        <button class="btn secondary" id="h-upload">Upload to archipelago.gg instead</button>
-        <p class="note">Easiest for friends who aren't on your home network: upload the game file and the website hosts it for free.</p>
+        <button class="btn secondary" id="h-upload">Host it on archipelago.gg instead</button>
+        <p class="note">For friends who aren't on your Wi-Fi: the website hosts the game for free.
+          1. On the page that opens, upload the game file (its folder opens too). 2. Click <b>Create New Room</b>.
+          3. Copy the room page's link from your browser and paste it here:</p>
+        <div class="room-row"><input type="text" id="h-room" placeholder="https://archipelago.gg/room/…" aria-label="Room link">
+          <button class="btn secondary" id="h-room-check">Get address</button></div>
+        <div class="host-info" id="h-room-info"></div>
       </div>
     </div>
   </div>
@@ -1645,7 +1655,7 @@ async function uninstall(r) {
   await refreshFinder(r.n, res.message);
 }
 
-/* ------------------------------------------------------------------ join a game
+/* ------------------------------------------------------------------ connect to a game
    What to type where to connect, the game's setup guide, and the Text Client for chat and hints. */
 let joinGame = null;
 function setJoinStatus(msg, kind = "") { const s = $("j-status"); s.className = "status " + kind; s.textContent = msg; }
@@ -1669,7 +1679,8 @@ async function fillJoin(first = false) {
   const steps = [
     `1. Start ${info.game} with its Archipelago mod or client, as its setup guide explains.` +
       (info.rom ? " This game runs in an emulator, connected through a client you open from the Archipelago Launcher." : ""),
-    "2. Connect using the room, slot name and password above. The slot name must match your YAML exactly.",
+    "2. Connect using the room, slot name and password above. The slot name must match your YAML exactly. " +
+      "(A game on archipelago.gg has its own port: paste the room's link above and Shoreline finds it.)",
     "3. Optional: the Text Client shows the room's chat, and you can ask for hints there (type !hint and an item name).",
   ];
   $("j-how").innerHTML = esc(steps.join("\n")) +
@@ -1737,6 +1748,7 @@ function showHost(st) {
       "window or press Stop to end it."
     : st.game_file ? `Ready to host: <b>${esc(st.game_file)}</b>` : "Generate the game first.");
   hostState = st;
+  if (st.room_link && !$("h-room").value) $("h-room").value = st.room_link;
 }
 let hostState = null;
 const hostDo = async call => showHost(await call);
@@ -1773,6 +1785,23 @@ $("h-start").onclick = async () => {
 };
 $("h-stop").onclick = () => hostDo(api.host_stop());
 $("h-upload").onclick = () => api.host_upload();
+
+// A game hosted on archipelago.gg: the room link gives the address and port friends connect to.
+async function checkRoom() {
+  const link = $("h-room").value.trim(), info = $("h-room-info");
+  if (!link) { info.textContent = ""; return; }
+  info.textContent = "Looking up the room…";
+  const r = await api.host_room(link);
+  if (r.error) { info.innerHTML = `<span class="status err">${esc(r.error)}</span>`; return; }
+  info.innerHTML = `Friends connect to: <b>${esc(r.address)}</b> <button class="linkish" id="h-room-copy">Copy</button>\n` +
+    "Or send them the room link. Rooms sleep when nobody's playing, and the port can change when one wakes up, " +
+    "so the link always works. The Connect window uses this room too.";
+  $("h-room-copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(r.address); flash($("h-room-copy"), "Copied! ✔"); } catch {}
+  };
+}
+$("h-room-check").onclick = checkRoom;
+$("h-room").onchange = checkRoom;
 
 /* ------------------------------------------------------------------ start */
 async function start() {

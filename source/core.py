@@ -95,6 +95,7 @@ def _repair(s):
         "ap_folder": lambda v: v is None or text(v),
         "save_dir": lambda v: v is None or text(v),
         "join_address": text,
+        "host_room": text,
         "installed_from": lambda v: table(v, text),
         "installed_tag": lambda v: table(v, lambda x: x is None or text(x)),
         "auto_notes": lambda v: table(v, text),

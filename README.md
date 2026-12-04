@@ -68,12 +68,18 @@ friend's. It opens into a new setup named after the file, so nothing you have is
 Anything Shoreline can't show (an option the game doesn't have, `triggers`, more than one player
 in a file) is listed when it opens.
 
-### Joining a game
+### Connecting to a game
 
-**Join a game** (at the top) puts what you need to connect in one place: the room address (paste
-an archipelago.gg room link and Shoreline finds the address), your slot name, and the password.
-It links the game's setup guide, says when the game runs through an emulator client, and can
-open Archipelago's **Text Client** (for the chat and hints), already connecting to the room.
+**Connect** (at the top) is for a game that has already been generated and is running, on
+someone's PC or on archipelago.gg. Shoreline doesn't play the game itself: you connect from your
+game's own Archipelago mod or client. The Connect window puts what you need in one place:
+- **The room address:** `localhost:38281` for a game on your own PC. Games on archipelago.gg have
+  their own port, so paste the room's link and Shoreline finds the address.
+- **Your slot name and the password**, with a button to copy them.
+- **A link to the game's setup guide**, and a note when the game runs through an emulator client.
+- **Archipelago's Text Client** (for the chat and hints), opened already connecting to the room.
+
+You can only connect with a slot name that's in that game. A new player means generating again.
 
 ### Hosting a game
 
@@ -85,9 +91,17 @@ Press **Host a game** at the top.
 2. **Generate** makes the multiworld.
 3. **Start server** runs `ArchipelagoServer.exe` on port **38281** in its own console window.
    Shoreline shows the address to connect to: `localhost` on your PC, or your local network
-   address for others on your Wi-Fi. Friends outside your home need port forwarding, or use the
-   **upload to archipelago.gg** option, which opens the upload page and shows you the game file.
-4. Closing Shoreline while the server runs asks first, because closing it stops the server. If
+   address for others on your Wi-Fi. The port is always 38281. Friends outside your home would
+   need it forwarded on your router, so for them use archipelago.gg instead (next step).
+4. **Host it on archipelago.gg instead:** the website hosts the game for free, for friends anywhere.
+   1. Shoreline opens the upload page and shows the game file.
+   2. Upload it, then click **Create New Room**.
+   3. Copy the room page's link and paste it into **Room link**.
+
+   Shoreline shows the address friends connect to and remembers the room for the Connect window.
+   Rooms sleep when nobody's playing; opening the room page wakes them up, and the port can
+   change, so the room link is the best thing to share.
+5. Closing Shoreline while the server runs asks first, because closing it stops the server. If
    Shoreline was closed some other way (a crash, or End task in Task Manager), the server keeps
    running. The next time you open **Host a game**, Shoreline says so, and **Stop** ends it.
 

@@ -717,7 +717,8 @@ class Api:
         game = self._newest_game()
         running = self._running()
         leftover = bool(self._leftover_server())
-        return {"leftover": leftover, "players": players, "dupes": sorted(dupes), "files": [os.path.basename(p) for p in files],
+        return {"leftover": leftover, "room_link": self._settings.get("host_room", ""), "players": players,
+                "dupes": sorted(dupes), "files": [os.path.basename(p) for p in files],
                 "game_file": os.path.basename(game) if game else None, "running": running, "port": PORT,
                 "ip": local_ip() if running else None}
 
@@ -806,6 +807,20 @@ class Api:
         self._settings.pop("server_pid", None)
         self._save()
         return self.host_state()
+
+    def host_room(self, link):
+        """A game hosted on archipelago.gg: from its room link, the address and port friends connect to.
+        The link is remembered (also for the Connect window)."""
+        link = str(link).strip()
+        if not re.match(r"https?://[^/\s]+/room/[\w-]+", link):
+            return {"error": "That isn't a room link. It looks like https://archipelago.gg/room/… (copy it from the "
+                             "address bar of the room page)."}
+        r = self.resolve_room(link)
+        if "address" in r:
+            self._settings["host_room"] = link
+            self._settings["join_address"] = link
+            self._save()
+        return r
 
     def host_upload(self):
         webbrowser.open(UPLOAD_PAGE)
