@@ -12,3 +12,6 @@ __pycache__/
 
 # My own VS Code preferences, kept on this PC only
 /.vscode/settings.json
+
+# Claude helper agents and their rules, kept on this PC only
+/.claude/
