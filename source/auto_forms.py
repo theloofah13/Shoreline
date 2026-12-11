@@ -15,6 +15,7 @@ COMMON = ["progression_balancing", "accessibility", "start_inventory", "start_in
           "non_local_items", "start_hints", "start_location_hints", "exclude_locations", "priority_locations"]
 SKIP = {"item_links", "plando_items", "plando_connections", "plando_texts", "plando_bosses", "plando_charms"}
 RANDOM_KEYS = re.compile(r"^random(?:-low|-high|-range-\d+-\d+)?$")
+TYPED_TEXT = re.compile(r"\b(?:enter|type|characters|any text|name not exceeding)\b", re.I)
 OPTION_NAME = re.compile(r"[a-z0-9_\-'.]+")  # how Archipelago writes a choice's name (king's_pass, heat_man)
 COMMON_HELP = {
     "start_inventory": "Items you start the game with, one per line. Add ': 2' for more than one. Names must match exactly.",
@@ -206,6 +207,12 @@ def _field(key, doc, vals):
                 "entries": [[str(k), w] for k, w, c in named]}
     if len(keys) == 1 and isinstance(keys[0], str) and not OPTION_NAME.fullmatch(keys[0]):
         return {**base, "type": "text", "def": keys[0]}  # free text (e.g. a phrase like "EMERALD SECRET")
+    # Free text whose default looks like a choice: a seed or group name (only "random" listed), or a name you
+    # type (its description says so). A real one-choice option like Hollow Knight's King's Pass stays a choice.
+    if not keys and random_default:
+        return {**base, "type": "text", "def": rand}
+    if len(keys) == 1 and isinstance(keys[0], str) and TYPED_TEXT.search(" ".join(doc)):
+        return {**base, "type": "text", "def": keys[0]}
     opts = [[k, str(k).replace("_", " ").capitalize()] for k in keys]
     return {**base, "type": "choice", "options": opts, "def": rand if random_default else best}
 
@@ -253,7 +260,10 @@ def _refresh_field(hand, tmpl):
         labels = dict(tmpl["options"])
         f["options"] = [[next(t for t in theirs if _same_value(t, v)), mine[str(v).lower()]] for v in kept] + \
                        [[t, labels[t]] for t in new]
-        f["def"] = next((v for v, _ in f["options"] if _same_value(v, tmpl["def"])), f["options"][0][0])
+        if isinstance(tmpl["def"], str) and RANDOM_KEYS.match(tmpl["def"]):
+            f["def"] = tmpl["def"]  # Archipelago's default is random: keep it
+        else:
+            f["def"] = next((v for v, _ in f["options"] if _same_value(v, tmpl["def"])), f["options"][0][0])
     elif h_shape == t_type == "range":
         f["min"], f["max"] = tmpl["min"], tmpl["max"]
         specials = dict(tmpl.get("specials") or [])

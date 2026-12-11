@@ -52,7 +52,9 @@ def _refuse(*_a, **_k):
 auto_forms.generate_templates = _refuse
 import app  # noqa: E402
 
-ORIGINAL = {n: getattr(app.Api, n) for n in ("install", "host_add_files", "save_yaml", "host_stop")}  # used on temp folders only
+# the real methods, for tests that use them on temporary folders only (or with a stand-in for Popen)
+ORIGINAL = {n: getattr(app.Api, n) for n in ("install", "host_add_files", "save_yaml", "host_stop", "host_start",
+                                             "open_text_client")}
 for _name in ("install", "uninstall", "save_yaml", "choose_ap_folder", "host_generate", "host_start", "host_stop",
               "host_add_mine", "host_add_files", "host_remove", "host_open_folder", "host_upload", "open_text_client",
               "open_launcher", "open_url", "open_yaml"):

@@ -35,6 +35,10 @@ NETWORK_ERROR = ("Couldn't reach the download site. Check your internet, or try 
 TOO_DEEP = "That file is nested too deeply (lists inside lists, hundreds of levels down) to be a player's YAML."
 
 
+# https://archipelago.gg/room/<id> (any letter case; a port in the link is ignored)
+ROOM_LINK = re.compile(r"https?://([^/:\s]+)(?::\d+)?/room/([\w-]+)", re.I)
+
+
 def _plain(value, budget=None):
     """A YAML value as plain JSON-able data (keys become text, dates text...). YAML can repeat a part
     many times with aliases (&a / *a), so a small file can unfold into billions of values: stop at
@@ -48,6 +52,8 @@ def _plain(value, budget=None):
                 _plain(v, budget) for k, v in value.items()}
     if isinstance(value, (list, tuple, set)):
         return [_plain(v, budget) for v in value]
+    if isinstance(value, float) and value != value or value in (float("inf"), float("-inf")):
+        return str(value)  # .nan / .inf: the page's JSON can't carry them
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     return str(value)
@@ -303,30 +309,37 @@ class Api:
         return out
 
     def resolve_room(self, text):
-        """A room link (https://archipelago.gg/room/...) -> the address to connect to (host:port)."""
-        m = re.match(r"https?://([^/\s]+)/room/([\w-]+)", str(text).strip())
+        """A room link (https://archipelago.gg/room/...) -> the address to connect to (host:port).
+        Plain addresses (localhost:38281) come back as they are; other web links are refused."""
+        text = str(text).strip()
+        m = ROOM_LINK.match(text)
         if not m:
-            return {"address": str(text).strip()}
-        host, room = m.groups()
+            if re.match(r"https?://", text, re.I):
+                return {"error": "That link isn't a room link. A room link looks like https://archipelago.gg/room/… "
+                                 "(the address bar of the room page, not the seed or tracker page)."}
+            return {"address": text}
+        host, room = m.group(1).lower(), m.group(2)
         try:
             data = json.loads(worlds._get(f"https://{host}/api/room_status/{room}", timeout=20))
+            port = data.get("last_port") if isinstance(data, dict) else None
         except Exception:
             return {"error": "Couldn't look up that room. Open the room page in your browser and copy the address "
                              f"it shows (like {host}:12345)."}
-        port = data.get("last_port")
-        if not port:
+        if not isinstance(port, int) or isinstance(port, bool) or not 0 < port < 65536:
             return {"error": "That room isn't running right now. Open the room page in your browser (that starts "
                              "it), then try again."}
         return {"address": f"{host}:{port}"}
 
-    def open_text_client(self, address, name, password=""):
-        """Open Archipelago's Text Client, already connecting to the room (for chat and hints)."""
+    def open_text_client(self, address, name, password="", remember=None):
+        """Open Archipelago's Text Client, already connecting to the room (for chat and hints).
+        `remember` is what the person typed (e.g. a room link), kept for next time instead of the address:
+        an archipelago.gg room's port changes when it wakes up, its link doesn't."""
         exe = os.path.join(self._ap_folder() or "", "ArchipelagoTextClient.exe")
         if not os.path.isfile(exe):
             return {"error": "Couldn't find ArchipelagoTextClient.exe. Pick your Archipelago folder with 'AP folder…'."}
         args = [exe, "--connect", str(address), "--name", str(name)] + (["--password", str(password)] if password else [])
         subprocess.Popen(args, cwd=os.path.dirname(exe))
-        self._settings["join_address"] = str(address)
+        self._settings["join_address"] = str(remember or address)
         self._save()
         return {"ok": True}
 
@@ -711,6 +724,8 @@ class Api:
             names, games = yaml_players(path)
             for i, n in enumerate(names or ["(no name)"]):
                 players.append({"name": n, "game": games[i] if i < len(games) else "?", "file": os.path.basename(path)})
+                if re.search(r"\{(number|player)\}", n, re.I):
+                    continue  # Archipelago fills these in (Player{number} -> Player1, Player2...)
                 if n.lower() in seen:
                     dupes.add(n)  # two players can't share a slot name
                 seen.add(n.lower())
@@ -790,6 +805,8 @@ class Api:
             return {"error": "Generate the game first."}
         if not os.path.isfile(exe):
             return {"error": "Couldn't find ArchipelagoServer.exe in your Archipelago folder."}
+        if self._running():
+            return {"error": "The server is already running. Stop it first to start it again."}
         # the server gets its own window you can watch
         self._server = subprocess.Popen([exe, game, "--port", str(PORT)], cwd=os.path.dirname(exe),
                                         creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
@@ -812,7 +829,7 @@ class Api:
         """A game hosted on archipelago.gg: from its room link, the address and port friends connect to.
         The link is remembered (also for the Connect window)."""
         link = str(link).strip()
-        if not re.match(r"https?://[^/\s]+/room/[\w-]+", link):
+        if not ROOM_LINK.match(link):
             return {"error": "That isn't a room link. It looks like https://archipelago.gg/room/… (copy it from the "
                              "address bar of the room page)."}
         r = self.resolve_room(link)

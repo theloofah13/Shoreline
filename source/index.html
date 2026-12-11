@@ -241,6 +241,7 @@
   /* errors: white on dark red, readable on any background */
   .status.err { color: #fff; background: rgba(140, 20, 20, .78); border-radius: 4px; padding: 5px 10px; text-shadow: none; }
   .status.err a, .status.err .linkish { color: #ffe9a8; }
+  .status.err:empty { display: none; }
   .status.fresh { animation: fadein .35s ease-out; }
   /* shown while settings can't be saved */
   .savewarn { position: sticky; top: 0; z-index: 50; background: #c0392b; color: #fff; padding: 8px 28px; font-size: 14.5px;
@@ -1692,10 +1693,11 @@ async function resolveRoom() {
   const v = $("j-addr").value.trim();
   if (!/^https?:\/\//i.test(v)) return v;
   setJoinStatus("Looking up the room…", "muted");
-  const r = await api.resolve_room(v);
+  let r;
+  try { r = await api.resolve_room(v); } catch (e) { r = { error: "Couldn't look up the room." }; }
   if (r.error) { setJoinStatus(r.error, "err"); return null; }
-  $("j-addr").value = r.address;
-  setJoinStatus(`Room address: ${r.address}`);
+  // The link stays in the box: an archipelago.gg room's port changes when it wakes up, its link doesn't.
+  setJoinStatus(`Room address right now: ${r.address}`);
   return r.address;
 }
 $("j-addr").onchange = resolveRoom;
@@ -1703,7 +1705,7 @@ $("j-text").onclick = async () => {
   const address = await resolveRoom(), name = $("j-name").value.trim();
   if (address === null) return;
   if (!address || !name) { setJoinStatus("Fill in the room and your slot name first.", "err"); return; }
-  const r = await api.open_text_client(address, name, $("j-pass").value);
+  const r = await api.open_text_client(address, name, $("j-pass").value, $("j-addr").value.trim());
   setJoinStatus(r.error || "Opening the Text Client. It connects by itself.", r.error ? "err" : "");
 };
 $("j-copy").onclick = async () => {
@@ -1780,18 +1782,30 @@ $("h-gen").onclick = async () => {
   await hostDo(api.host_state());
 };
 $("h-start").onclick = async () => {
-  const st = await api.host_start();
-  if (st.error) await tell(st.error); else showHost(st);
+  const btn = $("h-start");
+  if (btn.disabled) return;
+  btn.disabled = true;  // a second click while it starts would start a second server
+  try {
+    const st = await api.host_start();
+    if (st.error) { await tell(st.error); await hostDo(api.host_state()); } else showHost(st);
+  } catch (e) { btn.disabled = false; throw e; }
 };
 $("h-stop").onclick = () => hostDo(api.host_stop());
 $("h-upload").onclick = () => api.host_upload();
 
 // A game hosted on archipelago.gg: the room link gives the address and port friends connect to.
-async function checkRoom() {
+let roomLookup = null;  // the lookup in progress, so two clicks don't start two
+function checkRoom() {
+  if (!roomLookup) roomLookup = lookUpRoom().finally(() => { roomLookup = null; });
+  return roomLookup;
+}
+async function lookUpRoom() {
   const link = $("h-room").value.trim(), info = $("h-room-info");
   if (!link) { info.textContent = ""; return; }
   info.textContent = "Looking up the room…";
-  const r = await api.host_room(link);
+  let r;
+  try { r = await api.host_room(link); }
+  catch (e) { r = { error: "Couldn't look up the room. Try again in a moment." }; }
   if (r.error) { info.innerHTML = `<span class="status err">${esc(r.error)}</span>`; return; }
   info.innerHTML = `Friends connect to: <b>${esc(r.address)}</b> <button class="linkish" id="h-room-copy">Copy</button>\n` +
     "Or send them the room link. Rooms sleep when nobody's playing, and the port can change when one wakes up, " +
@@ -1801,7 +1815,7 @@ async function checkRoom() {
   };
 }
 $("h-room-check").onclick = checkRoom;
-$("h-room").onchange = checkRoom;
+$("h-room").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); checkRoom(); } };
 
 /* ------------------------------------------------------------------ start */
 async function start() {

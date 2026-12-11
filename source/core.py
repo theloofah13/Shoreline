@@ -48,7 +48,7 @@ def load_settings():
     global DAMAGED
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as f:
-            s = json.load(f)
+            s = json.load(f, parse_constant=_bad_number)
         if not isinstance(s, dict):
             raise ValueError("not a settings file")
         try:
@@ -81,6 +81,11 @@ def load_settings():
     return s
 
 
+def _bad_number(name):
+    """NaN / Infinity in settings.json (only from hand edits): the page can't receive them, so they count as broken."""
+    raise ValueError(f"{name} isn't allowed in settings")
+
+
 def _repair(s):
     """Reset the parts of the settings that don't have the shape Shoreline expects. True if any were."""
     text = lambda v: isinstance(v, str)
@@ -101,9 +106,21 @@ def _repair(s):
         "auto_notes": lambda v: table(v, text),
         "server_pid": lambda v: v is None or isinstance(v, int),
     }
-    bad = [k for k, ok in shapes.items() if k in s and not ok(s[k])]
-    for k in bad:
-        del s[k]
+    entry_ok = {  # for tables: keep the good entries, drop only the broken ones
+        "names": text, "values": lambda x: isinstance(x, dict), "setups": setup, "installed_from": text,
+        "installed_tag": lambda x: x is None or text(x), "auto_notes": text,
+    }
+    bad = []
+    for k, ok in shapes.items():
+        if k not in s or ok(s[k]):
+            continue
+        bad.append(k)
+        if k in entry_ok and isinstance(s[k], dict):
+            s[k] = {key: v for key, v in s[k].items() if text(key) and entry_ok[k](v)}
+        elif k == "my_games" and isinstance(s[k], list):
+            s[k] = [g for g in s[k] if text(g)]
+        else:
+            del s[k]
     if "names" not in s:
         s["names"] = {}
     return bool(bad)
