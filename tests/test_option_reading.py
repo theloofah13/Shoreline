@@ -81,13 +81,17 @@ class ReadingOptions(unittest.TestCase):
                      and os.environ.get("SHORELINE_TEST_ARCHIPELAGO") == "1", "opt-in: run with --archipelago")
 class InstalledGames(unittest.TestCase):
     def test_no_choice_is_read_as_free_text(self):
+        """A text box whose default looks like a choice's name must really be free text: a seed or group name
+        (default "random") or something its description says to type (a name). Otherwise it's a choice,
+        like Hollow Knight's StartLocation (king's_pass), which became a text box once and broke generating."""
         idx = auto_forms.template_index(helpers.AP_FOLDER)
         for game, path in idx.items():
             for g in auto_forms.parse_template(path, "x")["groups"]:
                 for f in g["fields"]:
-                    if f["type"] == "text":
+                    if f["type"] == "text" and auto_forms.OPTION_NAME.fullmatch(f["def"]):
                         with self.subTest(game=game, option=f["key"]):
-                            self.assertFalse(auto_forms.OPTION_NAME.fullmatch(f["def"]), "looks like a choice's name")
+                            self.assertTrue(f["def"] == "random" or auto_forms.TYPED_TEXT.search(f["help"]),
+                                            "looks like a choice, not free text")
 
     def test_hollow_knights_start_location_is_a_dropdown(self):
         api = helpers.make_api(helpers.AP_FOLDER)
