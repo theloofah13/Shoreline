@@ -105,6 +105,15 @@ Press **Host a game** at the top.
    Shoreline was closed some other way (a crash, or End task in Task Manager), the server keeps
    running. The next time you open **Host a game**, Shoreline says so, and **Stop** ends it.
 
+### Using the keyboard
+
+Everything except dragging games into a new order works without a mouse:
+
+- **Tab** and **Shift+Tab** move between controls, and **Enter** or **Space** presses them. **Escape** closes a pop-up.
+- **In a list of games or players:** Tab goes to the list, the arrows, Home and End move, and Enter or Space picks.
+  In Add a game, the down arrow goes straight from the search box to the first game found.
+- **In a dropdown:** the arrows, Home, End or typing a name move, Enter picks, and Escape closes it.
+
 ---
 
 ## Where Shoreline keeps its files

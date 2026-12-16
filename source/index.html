@@ -62,6 +62,7 @@
     transition: background .12s, transform .12s, border-left-width .14s var(--ease); }
   .game:hover { background: var(--panel-2); transform: translateY(-1px); border-left-width: 10px; }
   .game.active { background: var(--panel-2); outline: 3px solid var(--yellow); outline-offset: -1px; }
+  .game.active:focus-visible { outline-color: #fff; outline-offset: 2px; }
   .game.dragging { opacity: .45; }
   .game b { display: block; font: 400 21px/1.1 var(--title); letter-spacing: .3px; text-shadow: 1px 1px 2px rgba(0,0,0,.45); }
   .game span { color: var(--muted); font-size: 12px; }
@@ -73,7 +74,7 @@
 
   main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); gap: 18px;
     max-width: 1240px; margin: 16px auto 0; padding: 0 28px 40px; align-items: start; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
 
   .card { background: var(--panel); border-radius: var(--radius); padding: 18px 20px; }
   .card h2 { margin: 0; font: 400 40px/1 var(--title); text-transform: uppercase; letter-spacing: .4px;
@@ -89,10 +90,15 @@
 
   .form-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
   .name-row { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
+  .name-row input { min-width: 0; }
   .name-row label { font-weight: 400; white-space: nowrap; }
   input[type=text], input[type=number], textarea {
     background: #fff; color: #000; border: 1px solid #000; border-radius: 3px; padding: 5px 7px; font: 400 14px var(--body); }
   input[type=text] { flex: 1; }
+  /* where the keyboard is */
+  button:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  header.top .btn:focus-visible { outline-color: #000; }
+  .list tr:focus-visible { outline: 3px solid #000; outline-offset: -3px; }
   input:focus, textarea:focus, .dd-btn:focus-visible { outline: 3px solid var(--yellow); outline-offset: 0; }
   .field-err { display: inline-block; background: #f0de94; color: #000; border-radius: 4px; padding: 2px 10px; font-size: 13px; font-weight: 400; }
   .field-err:empty { display: none; }
@@ -142,6 +148,7 @@
     border-radius: 4px; box-shadow: 0 8px 22px rgba(0,0,0,.35); font: 400 14px var(--body);
     opacity: 0; transform: translateY(-12px); visibility: hidden; pointer-events: none;
     transition: opacity .2s ease-out, transform .26s var(--ease), visibility 0s linear .26s; }
+  .range .dd-list { left: auto; right: 0; }  /* these sit at the right edge */
   .dd.up .dd-list { top: auto; bottom: 100%; margin: 0 0 2px; transform: translateY(12px); }
   .dd.open .dd-list { opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition-delay: 0s; }
   .dd-list li { padding: 5px 12px; cursor: pointer; white-space: nowrap; }
@@ -257,15 +264,19 @@
   .glossary summary { cursor: pointer; font-weight: 400; color: var(--link); text-shadow: 1px 1px 1px rgba(0,0,0,.4); }
   .glossary dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 4px; }
   .glossary dt { font-weight: 500; }
-  .glossary dd { margin: 0; color: var(--muted); }
+  .glossary dd { margin: 0; overflow-wrap: anywhere; color: var(--muted); }
   .glossary .tip { color: var(--link); margin: 10px 0 2px; font-size: 14px; }
 
   /* pop-up windows (add a game, host, details) */
-  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 10; padding: 20px;
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: safe center; justify-content: center; z-index: 10; padding: 20px; overflow: auto;
     animation: fadein .18s ease-out; }
   .modal[hidden] { display: none; }
-  .modal > .card { background: var(--grass-dark); width: min(1120px, 100%); max-height: 94vh; display: flex; flex-direction: column;
+  .modal > .card { background: var(--grass-dark); width: min(1120px, 100%); max-height: min(94vh, calc(100vh - 40px)); display: flex; flex-direction: column;
     box-shadow: 0 18px 50px rgba(0,0,0,.4); animation: popin .24s var(--ease); }
+  .modal > .card:focus { outline: none; }
+  /* Short windows: the small pop-ups scroll as a whole, the host window scrolls under its title. */
+  #join > .card, #askm > .card, #assetm > .card { max-height: none; }
+  #host .host-body { overflow: auto; min-height: 0; padding: 4px; }
   @keyframes popin { from { opacity: 0; transform: translateY(14px) scale(.985); } }
   .modal-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .modal-top .btns { flex-wrap: nowrap; }
@@ -278,6 +289,7 @@
   .list { overflow: auto; background: #fff; border: 1px solid #000; border-radius: 3px; max-height: 64vh; }
   .list table { width: 100%; border-collapse: collapse; color: #000; font-size: 14px; }
   .list th { position: sticky; top: 0; background: #e6e6e6; text-align: left; padding: 6px 10px; font-weight: 500; }
+  .list tbody tr { scroll-margin: 36px 0 4px; }  /* not hidden under the headings */
   .list td { padding: 5px 10px; border-top: 1px solid #eee; cursor: pointer; }
   .list tr:hover td { background: #f3f3f3; }
   .list tr.sel td { background: var(--yellow); }
@@ -291,7 +303,13 @@
   .pair { display: flex; gap: 8px; }
   .pair .btn { flex: 1; }
   .info { color: var(--muted); }
-  @media (max-width: 800px) { .finder-body, .host-body { grid-template-columns: 1fr; } }
+  @media (max-width: 800px) {
+    .finder-body, .host-body { grid-template-columns: minmax(0, 1fr); }
+    .finder-body { overflow: auto; }
+    .finder-body .list { min-height: 180px; }
+    .finder-detail { max-height: none; overflow: visible; }
+    .modal-top, .modal-top .btns { flex-wrap: wrap; }
+  }
 
   .host-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 18px; margin-top: 8px; }
   .host-body .list { max-height: 46vh; min-height: 180px; }
@@ -340,7 +358,7 @@
   <aside class="card" id="side" hidden>
     <h2>Your YAML</h2>
     <div class="sub" id="filename"></div>
-    <pre id="preview"></pre>
+    <pre id="preview" tabindex="0" role="region" aria-label="Your YAML, as it will be saved"></pre>
     <div class="btns">
       <button class="btn" id="save">Save YAML</button>
       <button class="btn secondary" id="copy">Copy</button>
@@ -350,7 +368,7 @@
       <button class="btn secondary" id="check">Check with Archipelago</button>
       <button class="btn secondary" id="apfolder">AP folder…</button>
     </div>
-    <div class="status" id="status"></div>
+    <div class="status" id="status" role="status"></div>
     <div class="note" id="gamenote"></div>
   </aside>
 </main>
@@ -369,10 +387,10 @@
       <label><input type="checkbox" id="f-adult" checked> Hide 18+</label>
       <label><input type="checkbox" id="f-installed"> Installed APWorlds</label>
       <label><input type="checkbox" id="f-builtin"> Built into Archipelago</label>
-      <span class="fcount" id="fcount"></span>
+      <span class="fcount" id="fcount" role="status"></span>
     </div>
     <div class="finder-body">
-      <div class="list"><table id="ftable"><thead><tr><th>Game</th><th>Stability</th><th>On your PC</th>
+      <div class="list"><table id="ftable" role="grid" aria-label="Games"><thead><tr><th>Game</th><th>Stability</th><th>On your PC</th>
         <th>ROM needed?</th></tr></thead><tbody></tbody></table></div>
       <div class="finder-detail" id="fdetail"><p class="note">Search for a game, then pick it from the list.</p></div>
     </div>
@@ -391,7 +409,7 @@
       <label for="j-name">Slot name</label><input type="text" id="j-name" maxlength="16">
       <label for="j-pass">Password</label><input type="text" id="j-pass" placeholder="Only if the host set one">
     </div>
-    <p class="status" id="j-status"></p>
+    <p class="status" id="j-status" role="status"></p>
     <div class="host-info" id="j-how"></div>
     <div class="btns"><button class="btn" id="j-text">Open the Text Client</button>
       <button class="btn secondary" id="j-copy">Copy connection details</button>
@@ -407,7 +425,7 @@
       3. Start the server, and send your friends the address to connect to.</p>
     <div class="host-body">
       <div>
-        <div class="list"><table id="htable"><thead><tr><th>Slot name</th><th>Game</th><th>File</th></tr></thead>
+        <div class="list"><table id="htable" role="grid" aria-multiselectable="true" aria-label="Players"><thead><tr><th>Slot name</th><th>Game</th><th>File</th></tr></thead>
           <tbody></tbody></table></div>
         <div class="btns" style="margin-top:8px">
           <button class="btn" id="h-mine">Add my YAML</button>
@@ -415,11 +433,11 @@
           <button class="btn secondary" id="h-remove">Remove</button>
           <button class="btn secondary" id="h-folder">Open folder</button>
         </div>
-        <div class="status muted" id="h-pstatus"></div>
+        <div class="status muted" id="h-pstatus" role="status"></div>
       </div>
       <div class="host-side">
         <button class="btn" id="h-gen" style="margin-top:0">Generate the game</button>
-        <div class="status muted" id="h-gstatus"></div>
+        <div class="status muted" id="h-gstatus" role="status"></div>
         <button class="btn secondary" id="h-start">Start the server</button>
         <button class="btn secondary" id="h-stop">Stop the server</button>
         <div class="host-info" id="h-info"></div>
@@ -429,7 +447,7 @@
           3. Copy the room page's link from your browser and paste it here:</p>
         <div class="room-row"><input type="text" id="h-room" placeholder="https://archipelago.gg/room/…" aria-label="Room link">
           <button class="btn secondary" id="h-room-check">Get address</button></div>
-        <div class="host-info" id="h-room-info"></div>
+        <div class="host-info" id="h-room-info" role="status"></div>
       </div>
     </div>
   </div>
@@ -437,8 +455,8 @@
 
 <!-- Which .apworld file? -->
 <div class="modal" id="assetm" hidden>
-  <div class="card" style="width:min(520px,100%)" role="dialog" aria-modal="true">
-    <h2 style="font-size:30px">Which file?</h2>
+  <div class="card" style="width:min(520px,100%)" role="dialog" aria-modal="true" aria-labelledby="asset-title">
+    <h2 id="asset-title" style="font-size:30px">Which file?</h2>
     <p class="sub">This release has several APWorld files. Which one is the game you want?</p>
     <div class="assets" id="asset-list"></div>
     <div class="btns" style="justify-content:flex-end;margin-top:10px">
@@ -448,8 +466,8 @@
 
 <!-- Archipelago's output after a failed check -->
 <div class="modal" id="logm" hidden>
-  <div class="card" style="width:min(900px,100%)" role="dialog" aria-modal="true">
-    <div class="modal-top"><h2 style="font-size:30px">Archipelago output</h2><button class="btn secondary" id="log-close">Close</button></div>
+  <div class="card" style="width:min(900px,100%)" role="dialog" aria-modal="true" aria-labelledby="log-title">
+    <div class="modal-top"><h2 id="log-title" style="font-size:30px">Archipelago output</h2><button class="btn secondary" id="log-close">Close</button></div>
     <p class="sub">The important part is usually near the bottom. A missing APWorld shows up as an unknown game.</p>
     <pre class="logbox" id="logtext"></pre>
   </div>
@@ -457,9 +475,9 @@
 
 <!-- Yes/no questions and messages (the page's own: the browser's built-in ones can't be relied on in the app) -->
 <div class="modal" id="askm" hidden>
-  <div class="card" style="width:min(560px,100%)" role="alertdialog" aria-modal="true" aria-describedby="ask-text">
+  <div class="card" style="width:min(560px,100%)" role="alertdialog" aria-modal="true" aria-label="Shoreline" aria-describedby="ask-text">
     <p id="ask-text" style="white-space:pre-line;margin:0 0 16px"></p>
-    <input type="text" id="ask-input" maxlength="40" hidden>
+    <input type="text" id="ask-input" maxlength="40" aria-labelledby="ask-text" aria-describedby="ask-err" hidden>
     <div class="ask-err" id="ask-err" role="alert"></div>
     <div class="btns" style="justify-content:flex-end">
       <button class="btn secondary" id="ask-no">Cancel</button><button class="btn" id="ask-yes">OK</button></div>
@@ -524,9 +542,8 @@ function ask(message, yes = "OK", no = "Cancel") {
     $("ask-yes").textContent = yes;
     $("ask-no").textContent = no || "";
     $("ask-no").hidden = !no;
-    $("askm").hidden = false;
-    $("ask-yes").focus();
-    const done = v => { $("askm").hidden = true; resolve(v); };
+    openModal("askm", $("ask-yes"));
+    const done = v => { closeModal("askm"); resolve(v); };
     $("ask-yes").onclick = () => done(true);
     $("ask-no").onclick = () => done(false);
     $("askm").cancel = () => done(false);
@@ -668,7 +685,7 @@ let current = null;  // the game being edited
 let values = {};     // its option values
 
 function renderGameList() {
-  const box = $("games");
+  const box = $("games"), had = box.contains(document.activeElement) ? document.activeElement.dataset.id || "" : null;
   box.innerHTML = "";
   let dragId = null;
   for (const id of state.my_games) {
@@ -701,6 +718,7 @@ function renderGameList() {
   add.onclick = openFinder;
   add.ondragover = e => e.preventDefault();
   box.appendChild(add);
+  if (had !== null) ([...box.children].find(b => b.dataset.id === had) || add).focus({ preventScroll: true });
   $("games-hint").textContent = state.my_games.length > 1 ? "Drag games to reorder them." : "";
 }
 
@@ -755,8 +773,8 @@ async function pick(id) {
 }
 
 /* ------------------------------------------------------------------ dropdowns that drop in
-   options: [[value, label]]. Keyboard: arrows, Enter, Escape, like the browser's own. */
-let openDropdown = null;
+   options: [[value, label]]. Keyboard: arrows, Home, End, typing a name, Enter, Escape, like the browser's own. */
+let openDropdown = null, dropdowns = 0;
 document.addEventListener("mousedown", e => {  // clicking anywhere else closes an open dropdown
   if (openDropdown && !openDropdown.contains(e.target)) openDropdown.close();
 });
@@ -764,14 +782,17 @@ function makeSelect(options, value, onChange, { label = "", small = false } = {}
   const wrap = document.createElement("div");
   wrap.className = "dd" + (small ? " small" : "");
   const btn = document.createElement("button");
-  btn.type = "button"; btn.className = "dd-btn"; btn.setAttribute("aria-haspopup", "listbox");
+  btn.type = "button"; btn.className = "dd-btn";
+  btn.setAttribute("role", "combobox"); btn.setAttribute("aria-haspopup", "listbox"); btn.setAttribute("aria-expanded", false);
   if (label) btn.setAttribute("aria-label", label);
   const list = document.createElement("ul");
   list.className = "dd-list"; list.setAttribute("role", "listbox");
+  if (label) list.setAttribute("aria-label", label);
+  list.id = "dd" + ++dropdowns; btn.setAttribute("aria-controls", list.id);
   let idx = Math.max(0, options.findIndex(o => same(o[0], value))), hi = idx;
   options.forEach(([, text], i) => {
     const li = document.createElement("li");
-    li.textContent = text; li.setAttribute("role", "option");
+    li.textContent = text; li.setAttribute("role", "option"); li.id = `${list.id}-${i}`;
     li.onmousedown = e => { e.preventDefault(); choose(i); };
     li.onmouseenter = () => highlight(i, false);
     list.appendChild(li);
@@ -783,6 +804,7 @@ function makeSelect(options, value, onChange, { label = "", small = false } = {}
   function highlight(i, scroll = true) {
     hi = i;
     [...list.children].forEach((li, j) => li.classList.toggle("hi", j === i));
+    btn.setAttribute("aria-activedescendant", list.children[i].id);
     if (scroll) list.children[i].scrollIntoView({ block: "nearest" });
   }
   function open() {
@@ -790,10 +812,26 @@ function makeSelect(options, value, onChange, { label = "", small = false } = {}
     const r = btn.getBoundingClientRect(), below = innerHeight - r.bottom;
     wrap.classList.toggle("up", below < 240 && r.top > below);  // no room below: open upward
     wrap.classList.add("open");
+    btn.setAttribute("aria-expanded", true);
     openDropdown = wrap;
     highlight(idx);
   }
-  function close() { wrap.classList.remove("open"); if (openDropdown === wrap) openDropdown = null; }
+  function close() {
+    wrap.classList.remove("open");
+    btn.setAttribute("aria-expanded", false); btn.removeAttribute("aria-activedescendant");
+    if (openDropdown === wrap) openDropdown = null;
+  }
+  // Typing jumps to the choice that starts with what was typed; one letter again goes to the next one.
+  let typed = "", typedAt = 0;
+  function jumpTo(letter) {
+    typed = Date.now() - typedAt > 800 ? letter : typed + letter;
+    typedAt = Date.now();
+    const again = [...typed].every(c => c === typed[0]), find = again ? typed[0] : typed, from = again ? hi + 1 : hi;
+    for (let k = 0; k < options.length; k++) {
+      const i = (from + k) % options.length;
+      if (norm(options[i][1]).startsWith(find)) { highlight(i); return; }
+    }
+  }
   function choose(i) {
     close();
     if (i !== idx) { idx = i; show(); onChange(options[i][0]); }
@@ -808,6 +846,12 @@ function makeSelect(options, value, onChange, { label = "", small = false } = {}
       else highlight(Math.min(options.length - 1, Math.max(0, hi + (e.key === "ArrowDown" ? 1 : -1))));
     } else if ((e.key === "Enter" || e.key === " ") && isOpen) { e.preventDefault(); choose(hi); }
     else if (e.key === "Escape" && isOpen) { e.preventDefault(); e.stopPropagation(); close(); }
+    else if ((e.key === "Home" || e.key === "End") && isOpen) { e.preventDefault(); highlight(e.key === "Home" ? 0 : options.length - 1); }
+    else if (e.key.length === 1 && norm(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      if (!isOpen) open();
+      jumpTo(norm(e.key));
+    }
   };
   wrap.close = close;
   wrap.setDisabled = on => { btn.disabled = on; if (on) close(); };
@@ -820,7 +864,7 @@ function makeSelect(options, value, onChange, { label = "", small = false } = {}
 let rowFor = {};  // option key -> its row in the form
 
 function renderForm() {
-  const f = $("form");
+  const f = $("form"), had = f.contains(document.activeElement) && document.activeElement.id;
   rowFor = {};
   f.innerHTML = `
     <div class="form-head"><h2 class="title"><span>${esc(current.game)}</span></h2>
@@ -868,6 +912,7 @@ function renderForm() {
     };
     f.appendChild(d);
   }
+  if (had && $(had)) $(had).focus({ preventScroll: true });
 }
 
 /* ------------------------------------------------------------------ item and location names
@@ -886,6 +931,8 @@ function suggestNames(row, fld) {
   row.classList.add("names");
   const hint = document.createElement("div"); hint.className = "names-hint";
   const list = document.createElement("ul"); list.className = "suggest"; list.hidden = true; list.setAttribute("role", "listbox");
+  list.id = `s_${fld.key}`; list.setAttribute("aria-label", "Suggestions");
+  ta.setAttribute("aria-autocomplete", "list"); ta.setAttribute("aria-controls", list.id);
   row.append(hint, list);
   const gameId = current.id;
   let names = null, all = [], known = null, shown = [], hi = 0;
@@ -907,7 +954,11 @@ function suggestNames(row, fld) {
     const line = t.slice(start, end), m = line.match(/^(.*?)(\s*:\s*\d+\s*)?$/);
     return { start, end, name: m[1], rest: m[2] || "" };
   };
-  const close = () => { list.hidden = true; shown = []; };
+  const close = () => { list.hidden = true; shown = []; ta.removeAttribute("aria-activedescendant"); };
+  const mark = () => {
+    [...list.children].forEach((li, i) => { li.classList.toggle("hi", i === hi); li.setAttribute("aria-selected", i === hi); });
+    ta.setAttribute("aria-activedescendant", list.children[hi].id);
+  };
   const show = () => {
     if (!all.length) { close(); return; }
     const q = lineAt().name.trim().toLowerCase();
@@ -922,11 +973,12 @@ function suggestNames(row, fld) {
     shown = [...starts, ...has].slice(0, 8);
     if (!shown.length) { close(); return; }
     hi = 0;
-    list.innerHTML = shown.map(([n, tag], i) => `<li role="option" class="${i ? "" : "hi"}">${esc(n)}${tag ? `<small>${tag}</small>` : ""}</li>`).join("");
+    list.innerHTML = shown.map(([n, tag], i) => `<li role="option" id="${list.id}-${i}">${esc(n)}${tag ? `<small>${tag}</small>` : ""}</li>`).join("");
     [...list.children].forEach((li, i) => li.onmousedown = e => { e.preventDefault(); accept(i); });
     list.style.left = ta.offsetLeft + "px";
     list.style.top = ta.offsetTop + ta.offsetHeight + "px";
     list.hidden = false;
+    mark();
   };
   const accept = i => {
     const { start, end, rest } = lineAt(), name = shown[i][0];
@@ -960,7 +1012,7 @@ function suggestNames(row, fld) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       hi = Math.max(0, Math.min(shown.length - 1, hi + (e.key === "ArrowDown" ? 1 : -1)));
-      [...list.children].forEach((li, i) => li.classList.toggle("hi", i === hi));
+      mark();
       list.children[hi].scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); accept(hi); }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
@@ -975,6 +1027,7 @@ function renderSetupBar() {
   if (!su.saved[su.active]) su.saved[su.active] = { name: state.names[id] || "", values };
   const names = Object.keys(su.saved);
   $("setup-dd").replaceChildren(makeSelect(names.map(n => [n, n]), su.active, useSetup, { label: "Setup", small: true }));
+  $("setup-dd").querySelector("button").id = "setup-pick";
   $("setup-del").hidden = names.length < 2;
   $("setup-blank").onclick = async () => {
     const n = await askText("Name the new setup. It starts with every option at its default; this one stays as it is.",
@@ -1083,7 +1136,7 @@ function renderField(fld) {
     const rnd = v === "random";
     row.innerHTML = `${lab}<div class="toggle-wrap">
         <label class="switch ${rnd ? "off" : ""}"><input type="checkbox" id="${id}" ${v === true ? "checked" : ""} ${rnd ? "disabled" : ""}><span></span></label>
-        <button type="button" class="dice ${rnd ? "on" : ""}" title="Random: on or off, decided when the game is made" aria-pressed="${rnd}">🎲</button>
+        <button type="button" class="dice ${rnd ? "on" : ""}" title="Random: on or off, decided when the game is made" aria-label="Random: ${esc(fld.label)}" aria-pressed="${rnd}">🎲</button>
       </div>${help}`;
     const box = row.querySelector("input"), dice = row.querySelector(".dice");
     box.onchange = e => set(fld.key, e.target.checked);
@@ -1108,7 +1161,7 @@ function renderField(fld) {
   } else if (fld.type === "multi") {
     const boxes = fld.options.map(o => `<label><input type="checkbox" value="${esc(o)}" ${v.includes(o) ? "checked" : ""}>${esc(o)}</label>`).join("");
     const long = fld.options.length > 20 ? " long" : "";
-    row.innerHTML = `<span class="label">${esc(fld.label)}</span><span></span>${help}<div class="multi${long}">${boxes}</div>`;
+    row.innerHTML = `<span class="label">${esc(fld.label)}</span><span></span>${help}<div class="multi${long}" role="group" aria-label="${esc(fld.label)}">${boxes}</div>`;
     row.querySelectorAll("input").forEach(cb => cb.onchange = () => {
       const picked = [...row.querySelectorAll("input:checked")].map(x => x.value);
       set(fld.key, fld.options.filter(o => picked.includes(o)));
@@ -1122,7 +1175,7 @@ function renderField(fld) {
     const cells = fld.entries.map(([name, d]) => `<label class="num"><span>${esc(name)} <small>(normally ${d})</small></span>
       <input type="number" min="${fld.min}" max="${fld.max}" value="${v[name]}" data-name="${esc(name)}"
         class="${v[name] !== d ? "changed" : ""}"></label>`).join("");
-    row.innerHTML = `<span class="label">${esc(fld.label)}</span><span></span>${help}<div class="nums">${cells}</div>`;
+    row.innerHTML = `<span class="label">${esc(fld.label)}</span><span></span>${help}<div class="nums" role="group" aria-label="${esc(fld.label)}">${cells}</div>`;
     row.querySelectorAll("input").forEach(inp => inp.onchange = () => {
       const name = inp.dataset.name, d = fld.entries.find(e => e[0] === name)[1];
       let n = Math.round(+inp.value);
@@ -1148,8 +1201,8 @@ function renderRange(row, fld, v, lab, help) {
       <input type="range" min="${fld.min}" max="${fld.max}" step="${step}" value="${n0}" aria-label="${esc(fld.label)}">
       <input type="number" id="f_${esc(fld.key)}" min="${fld.min}" max="${fld.max}" value="${n0}"></div>
     <div class="between" hidden>Random number from
-      <input type="number" class="lo" min="${fld.min}" max="${fld.max}" value="${m ? m[1] : fld.min}"> to
-      <input type="number" class="hi" min="${fld.min}" max="${fld.max}" value="${m ? m[2] : fld.max}"></div>${help}`;
+      <input type="number" class="lo" aria-label="${esc(fld.label)}: lowest random number" min="${fld.min}" max="${fld.max}" value="${m ? m[1] : fld.min}"> to
+      <input type="number" class="hi" aria-label="${esc(fld.label)}: highest random number" min="${fld.min}" max="${fld.max}" value="${m ? m[2] : fld.max}"></div>${help}`;
   const [slider, num] = row.querySelectorAll(".range input");
   const btw = row.querySelector(".between"), lo = row.querySelector(".lo"), hi = row.querySelector(".hi");
   const modes = [["exact", "Exact"],
@@ -1464,19 +1517,73 @@ $("check").onclick = async () => {
 };
 
 /* ------------------------------------------------------------------ pop-up windows */
-function openModal(id) { $(id).hidden = false; }
-function closeModal(id) { $(id).hidden = true; if (id === "host") clearInterval(hostTimer); }
+const MODALS = ["askm", "assetm", "logm", "join", "host", "finder"];  // the topmost first
+const topModal = () => MODALS.find(id => !$(id).hidden);
+const cameFrom = {};  // pop-up -> what had the keyboard before it opened
+// Everything behind the top pop-up is switched off, so Tab and screen readers stay inside it.
+function coverPage() {
+  const top = topModal();
+  for (const el of document.body.children) if (el.id !== "savewarn") el.inert = !!top && el.id !== top;
+}
+// The keyboard goes to `focus`, or to the window itself (a screen reader then reads its title).
+function openModal(id, focus = null) {
+  if ($(id).hidden) cameFrom[id] = document.activeElement;
+  $(id).hidden = false;
+  coverPage();
+  const card = $(id).firstElementChild;
+  card.tabIndex = -1;
+  (focus || card).focus();
+}
+function closeModal(id) {
+  if ($(id).hidden) return;
+  $(id).hidden = true;
+  if (id === "host") clearInterval(hostTimer);
+  coverPage();
+  const back = cameFrom[id], top = topModal();
+  if (back && back.isConnected) back.focus({ preventScroll: true });
+  // what opened it is gone or switched off: stay in the pop-up underneath, if there is one
+  if (top && !$(top).contains(document.activeElement)) $(top).firstElementChild.focus();
+}
 for (const [m, b] of [["finder", "finder-close"], ["host", "host-close"], ["join", "join-close"], ["logm", "log-close"]]) {
   $(b).onclick = () => closeModal(m);
-  $(m).onmousedown = e => { if (e.target === $(m)) closeModal(m); };
+  // clicking beside the window closes it (but not clicking the scroll bar)
+  $(m).onmousedown = e => { if (e.target === $(m) && e.clientX < $(m).clientWidth) closeModal(m); };
 }
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  const top = ["askm", "assetm", "logm", "join", "host", "finder"].find(id => !$(id).hidden);
+  const top = topModal();
   if (top === "askm") $("askm").cancel();
   else if (top === "assetm") $("asset-cancel").click();
   else if (top) closeModal(top);
 });
+
+/* ------------------------------------------------------------------ lists you pick from with the keyboard
+   Tab goes to one row of the table, the arrows, Home and End move, and Enter or Space is a click. */
+for (const t of ["ftable", "htable"]) {
+  $(t).tBodies[0].onkeydown = e => {
+    const tr = e.target, all = [...e.currentTarget.rows], i = all.indexOf(tr);
+    if (i < 0) return;
+    const to = { ArrowDown: i + 1, ArrowUp: i - 1, PageDown: i + 10, PageUp: i - 10, Home: 0, End: all.length - 1 }[e.key];
+    if (to !== undefined) {
+      e.preventDefault();
+      tabTo(all[Math.max(0, Math.min(all.length - 1, to))]).focus();
+    } else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tr.click(); }
+  };
+}
+// Make this the row Tab goes to.
+function tabTo(tr) {
+  for (const old of tr.parentNode.querySelectorAll('[tabindex="0"]')) old.tabIndex = -1;
+  tr.tabIndex = 0;
+  return tr;
+}
+// After a table was filled again: the same row gets the keyboard back. `had` is from rowInUse().
+const rowInUse = tb => tb.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+function restoreRow(tb, had) {
+  if (!tb.rows.length) return;
+  const all = [...tb.rows], same = had === undefined ? null : all.find(tr => tr.dataset.key === had) || all[0];
+  tabTo(same || all.find(tr => tr.className === "sel") || all[0]);
+  if (same) same.focus({ preventScroll: true });
+}
 
 /* ------------------------------------------------------------------ add a game: search the sheet
    The live sheet, plus what's on this PC. */
@@ -1504,8 +1611,7 @@ async function loadRows(force = false) {
 }
 
 async function openFinder() {
-  openModal("finder");
-  $("fq").focus();
+  openModal("finder", $("fq"));
   if (!rows) await loadRows();
   renderFinder();
   checkUpdates();
@@ -1517,7 +1623,7 @@ function renderFinder() {
   const stable = $("f-stable").checked, adult = $("f-adult").checked;
   // Ticking one of these shows only that kind of game; ticking both shows both kinds.
   const kinds = [["Installed", $("f-installed").checked], ["Built in", $("f-builtin").checked]].filter(k => k[1]).map(k => k[0]);
-  const tb = $("ftable").tBodies[0];
+  const tb = $("ftable").tBodies[0], had = rowInUse(tb);
   tb.innerHTML = "";
   let shown = 0;
   list.forEach((r, i) => {
@@ -1527,19 +1633,26 @@ function renderFinder() {
     if (kinds.length && !kinds.some(k => (r.have || "").startsWith(k))) return;
     const tr = tb.insertRow();
     tr.className = finderSel === r.n ? "sel" : "";
+    tr.dataset.key = r.n; tr.tabIndex = -1; tr.setAttribute("aria-selected", finderSel === r.n);
     tr.innerHTML = `<td>${esc(r.n)}${r.a ? " (18+)" : ""}</td><td>${esc(r.s)}</td>
       <td>${esc(r.have || "")}${updates[r.n] ? ' <b class="upd">· update</b>' : ""}</td><td class="c">${r.r === true ? "Yes" : r.r === false ? "No" : "?"}</td>`;
     tr.onclick = () => {
       finderSel = r.n;
-      for (const old of tb.querySelectorAll("tr.sel")) old.className = "";
-      tr.className = "sel";
+      for (const old of tb.querySelectorAll("tr.sel")) { old.className = ""; old.setAttribute("aria-selected", false); }
+      tr.className = "sel"; tr.setAttribute("aria-selected", true);
+      tabTo(tr);
       showDetail(r);
     };
     shown++;
   });
+  restoreRow(tb, had);
   if (rows) $("fcount").textContent = `${shown} of ${list.length} games` + (sheetDate ? ` · list from ${sheetDate}` : "");
 }
 $("fq").oninput = renderFinder;
+$("fq").onkeydown = e => {  // straight from the search box to the first game found
+  const first = $("ftable").tBodies[0].rows[0];
+  if (e.key === "ArrowDown" && first) { e.preventDefault(); tabTo(first).focus(); }
+};
 for (const id of ["f-stable", "f-adult", "f-installed", "f-builtin"]) $(id).onchange = renderFinder;
 $("f-refresh").onclick = async () => { await loadRows(true); renderFinder(); checkUpdates(true); };
 $("f-sheet").onclick = () => api.open_url("https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/htmlview");
@@ -1577,7 +1690,7 @@ function showDetail(r) {
   // Buttons first, so a long note can never push them out of sight.
   $("fdetail").innerHTML = `<h3>${esc(r.n)}</h3>${action}
     ${r.c ? "" : link(r.d, "Open download page")}${link(r.g, "Setup guide")}${link(r.p, "Support / Discord")}
-    <p class="status" id="fd-status">${esc(status)}</p>
+    <p class="status" id="fd-status" role="status">${esc(status)}</p>
     <div class="info">${info.map(l => `<p>${esc(l)}</p>`).join("")}</div>`;
   if ($("fd-add")) $("fd-add").onclick = () => mine ? addGame(r.gid || r.id) : addFromSheet(r);
   if ($("fd-update")) $("fd-update").onclick = () => installFlow(r);
@@ -1734,20 +1847,23 @@ $("j-launcher").onclick = async () => {
 let hostTimer = null, hostSel = new Set();
 
 function showHost(st) {
-  const tb = $("htable").tBodies[0];
+  const tb = $("htable").tBodies[0], had = rowInUse(tb);
   tb.innerHTML = "";
   for (const p of st.players) {
     const tr = tb.insertRow();
     tr.className = hostSel.has(p.file) ? "sel" : "";
+    tr.dataset.key = p.file; tr.tabIndex = -1; tr.setAttribute("aria-selected", hostSel.has(p.file));
     tr.innerHTML = `<td>${esc(p.name)}</td><td>${esc(p.game)}</td><td>${esc(p.file)}</td>`;
     tr.onclick = () => { hostSel.has(p.file) ? hostSel.delete(p.file) : hostSel.add(p.file); showHost(st); };
   }
+  restoreRow(tb, had);
   hostSel = new Set([...hostSel].filter(f => st.files.includes(f)));
   const n = st.players.length;
   const ps = $("h-pstatus");
   ps.className = "status " + (st.dupes.length ? "err" : "muted");
-  ps.textContent = `${n} player${n === 1 ? "" : "s"}.` +
+  const players = `${n} player${n === 1 ? "" : "s"}.` +
     (st.dupes.length ? ` Two players can't share a slot name: ${st.dupes.join(", ")}.` : "");
+  if (ps.textContent !== players) ps.textContent = players;  // (screen readers read it out on every change)
   $("h-gen").disabled = !n || st.dupes.length > 0;
   $("h-start").disabled = !st.game_file || st.running;
   $("h-stop").disabled = !st.running;

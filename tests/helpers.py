@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -119,9 +120,14 @@ const step = async ms => new Promise(r => setTimeout(r, ms));
 """
 
 
-def run_page(test_js, forms, state=None, names=None, queue=None, budget_ms=30000):
-    """Open the real index.html in headless Edge with the stand-in API, run `async function TEST()`
-    (defined in test_js), and return what it returns. Raises if the page reports an error."""
+def _edge(args, **kwargs):
+    # VS Code can pass on a Windows compatibility setting that makes Edge relaunch itself, losing its output
+    env = {k: v for k, v in os.environ.items() if k.upper() != "__COMPAT_LAYER"}
+    return subprocess.Popen([EDGE, "--headless=new", "--disable-gpu", "--no-first-run", *args], env=env, **kwargs)
+
+
+def _write_page(test_js, forms, state=None, names=None, queue=None):
+    """The real index.html with the stand-in API (and a test) added, in a new temporary folder."""
     if not EDGE:
         raise RuntimeError("Microsoft Edge wasn't found")
     api = make_api()
@@ -131,17 +137,63 @@ def run_page(test_js, forms, state=None, names=None, queue=None, budget_ms=30000
         page = f.read()
     i = page.index("<script>")
     page = page[:i] + "<script>" + SHIM % json.dumps(data) + "</script>\n" + page[i:]
-    page = page.replace("</body>", "<script>\n" + test_js + "\n" + FINISH + "</script>\n</body>")
+    page = page.replace("</body>", "<script>\n" + test_js + "</script>\n</body>")
     work = tempfile.mkdtemp(prefix="shoreline_page_", dir=TEMP_HOME)
     path = os.path.join(work, "page.html")
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
-    # VS Code can pass on a Windows compatibility setting that makes Edge relaunch itself, losing its output
-    env = {k: v for k, v in os.environ.items() if k.upper() != "__COMPAT_LAYER"}
-    out = subprocess.run([EDGE, "--headless=new", "--disable-gpu", "--no-first-run",
-                          "--user-data-dir=" + os.path.join(work, "profile"), f"--virtual-time-budget={budget_ms}",
-                          "--dump-dom", "file:///" + path.replace("\\", "/")],
-                         capture_output=True, timeout=180, env=env).stdout.decode("utf-8", "replace")
+    return "file:///" + path.replace("\\", "/"), os.path.join(work, "profile")
+
+
+class LivePage:
+    """The page in hidden Edge, for tests that press real keys: p.press("Tab"), p.js("return ...")."""
+    KEYS = {"Tab": 9, "Enter": 13, "Escape": 27, " ": 32, "PageUp": 33, "PageDown": 34, "End": 35, "Home": 36,
+            "ArrowUp": 38, "ArrowDown": 40}
+
+    def __init__(self, forms, state=None):
+        import cdp
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        url, profile = _write_page("window.AUTO_ANSWER = false;", forms, state)
+        self.proc = _edge([f"--remote-debugging-port={port}", "--window-size=1280,900", "--user-data-dir=" + profile, url],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            self.page = cdp.Page(cdp.page_socket_url(port))
+            self.js("for (let i = 0; i < 100 && !(api && current); i++) await sleep(50); return 1;")
+        except BaseException:
+            self.close()
+            raise
+
+    def js(self, code):
+        return self.page.js(code)
+
+    def press(self, *keys):
+        for k in keys:
+            text = {"Enter": "\r"}.get(k, k if len(k) == 1 else None)
+            key = {"key": k, "code": "Space" if k == " " else k, "windowsVirtualKeyCode": self.KEYS.get(k) or ord(k.upper())}
+            self.page.call("Input.dispatchKeyEvent", type="keyDown", **key, **({"text": text} if text else {}))
+            self.page.call("Input.dispatchKeyEvent", type="keyUp", **key)
+
+    def resize(self, width, height):
+        self.page.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+
+    def close(self):
+        subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True)
+        self.proc.wait(20)
+
+
+def run_page(test_js, forms, state=None, names=None, queue=None, budget_ms=30000):
+    """Open the real index.html in headless Edge with the stand-in API, run `async function TEST()`
+    (defined in test_js), and return what it returns. Raises if the page reports an error."""
+    url, profile = _write_page(test_js + "\n" + FINISH, forms, state, names, queue)
+    with _edge(["--user-data-dir=" + profile, f"--virtual-time-budget={budget_ms}", "--dump-dom", url],
+               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+        try:
+            out = proc.communicate(timeout=180)[0].decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            raise
     m = re.search(r'<pre id="result">(.*?)</pre>', out, re.S)
     if not m:
         raise AssertionError("The page didn't report a result (it may have stopped on an error).")
