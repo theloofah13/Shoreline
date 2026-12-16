@@ -5,6 +5,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    versioning-strategy: increase-if-necessary  # only when a new version is outside requirements.txt's range
+    groups:
+      libraries:
+        patterns: ["*"]  # one pull request for all of them
   - package-ecosystem: github-actions
     directory: /
     schedule:
