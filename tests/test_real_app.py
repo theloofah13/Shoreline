@@ -132,12 +132,19 @@ class RealApp(unittest.TestCase):
         self.assertIn("name: 'Knight'", hk["yaml"])
         self.assertIn("couldn't find Archipelago", hk["asked"])
         self.assertEqual(hk["names"], {}, "with no internet there are no names to suggest, and no error")
+        page.js("""Promise.reject(new Error("page trouble")); await new Promise(r => setTimeout(r, 400)); return 1;""")
         # closing normally keeps what was done
         self.close_normally(proc)
         with open(os.path.join(folder, "settings.json"), encoding="utf-8") as f:
             saved = json.load(f)
         self.assertEqual(saved["my_games"], ["hk"])
         self.assertEqual(saved["names"]["hk"], "Knight")
+        # the built app's log has the start, the failed games list and the page error, without the Windows user name
+        with open(os.path.join(folder, "shoreline.log"), encoding="utf-8") as f:
+            log = f.read()
+        for part in ("started (", "built app", "Loading the games sheet failed", "page trouble"):
+            self.assertIn(part, log)
+        self.assertNotRegex(log, r"(?i)[\\/]users[\\/]+(?!<user>)")
 
     def test_online_the_games_list_loads(self):
         _, page, _ = self.start()
