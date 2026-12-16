@@ -27,9 +27,31 @@ CACHE_HOURS = 24
 USER_AGENT = "ArchipelagoYamlMaker"  # generic client name; no personal details are sent
 
 
+class InsecureLink(ValueError):
+    """A download that would travel unencrypted. APWorlds are programs, so one could be swapped on the way."""
+
+
+def _secure(url):
+    """http:// links are asked for as https:// (nearly every site has both)."""
+    return re.sub(r"^http://", "https://", url, flags=re.I)
+
+
+class _SecureRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://"):
+            raise InsecureLink("The download site sends this file over an unencrypted connection, so it wasn't downloaded.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(req, timeout):
+    """urlopen, but only ever over https, redirects included."""
+    req.full_url = _secure(req.full_url)
+    return urllib.request.build_opener(_SecureRedirects).open(req, timeout=timeout)
+
+
 def _get(url, timeout=30, accept=None):
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **({"Accept": accept} if accept else {})})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _open(req, timeout=timeout) as r:
         return r.read()
 
 
@@ -332,7 +354,7 @@ def find_download(url, game_name):
     link straight to an .apworld file. Many repos hold several games (forks of Archipelago), so a file
     is only offered when it's clearly this game's: see _choose.
     Raises LookupError('unsupported') for links it can't use, LookupError('no_apworld') if it finds none."""
-    url = url.strip()
+    url = _secure(url.strip())
     p = urllib.parse.urlparse(url)
     host = p.netloc.lower()
     if p.path.lower().endswith(".apworld"):
@@ -639,7 +661,7 @@ def _direct_file(url):
     size = 0
     try:
         req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with _open(req, timeout=20) as r:
             size = int(r.headers.get("Content-Length") or 0)
     except Exception:
         pass
@@ -654,7 +676,7 @@ class _RemoteFile(io.RawIOBase):
 
     def __init__(self, url):
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Range": "bytes=0-0"})
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with _open(req, timeout=30) as r:
             rng = r.headers.get("Content-Range") or ""
             if r.status != 206 or "/" not in rng:
                 raise OSError("the server can't send part of a file")
@@ -683,7 +705,7 @@ class _RemoteFile(io.RawIOBase):
         if not (start <= self.pos and self.pos + n <= start + len(data)):
             end = min(self.size, self.pos + max(n, self.BLOCK)) - 1
             req = urllib.request.Request(self.url, headers={"User-Agent": USER_AGENT, "Range": f"bytes={self.pos}-{end}"})
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with _open(req, timeout=60) as r:
                 data = r.read()
             start = self.pos
             self._cache = (start, data)
@@ -706,7 +728,7 @@ MAX_APWORLD = 300 * 1024 * 1024  # the biggest real one is under 100 MB; anythin
 def _download(url, timeout=120, limit=MAX_APWORLD):
     """Download a file, stopping with ValueError if it's bigger than `limit`."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _open(req, timeout=timeout) as r:
         data = r.read(limit + 1)
     if len(data) > limit:
         raise ValueError(f"The download is bigger than {limit // (1024 * 1024)} MB, which no APWorld should be.")

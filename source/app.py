@@ -21,10 +21,12 @@ import webbrowser
 import webview
 import yaml
 
+import applog
 import auto_forms
 import item_names
 import worlds
 import core
+from applog import log
 from core import (APP_NAME, AP_GUESSES, NO_WINDOW, PORT, SETTINGS_DIR, UPLOAD_PAGE, find_data_file, find_generator,
                   generator_error, load_settings, local_ip, run_generator, save_settings, yaml_players)
 
@@ -166,6 +168,8 @@ class Api:
                 if k in state:
                     self._settings[k] = state[k]
             error = save_settings(self._settings)
+        if error:
+            log.error("Saving settings failed: %s", error)
         return {"error": error} if error else {"ok": True}
 
     def get_library(self):
@@ -192,8 +196,8 @@ class Api:
             self._js("setStatus", "Getting this game's latest options from Archipelago… this can take a minute.", "muted")
             try:
                 auto_forms.generate_templates(folder)
-            except Exception:
-                pass  # the older template still beats nothing
+            except Exception:  # the older template still beats nothing
+                log.exception("Archipelago couldn't rewrite its option templates")
             path = auto_forms.template_index(folder).get(game, path)
         return path
 
@@ -209,7 +213,7 @@ class Api:
                     game, _ = auto_forms.layer(copy.deepcopy(hand), auto_forms.parse_template(path, gid))
                     return game
             except Exception:
-                pass
+                log.exception("Reading the options of %s failed", hand["game"])
             # Archipelago doesn't have this game (yet): the hand-made form as written.
             game = copy.deepcopy(hand)
             game["note"] = (game.get("note", "") + "\n\nThis game isn't installed in your Archipelago, so its options "
@@ -223,6 +227,7 @@ class Api:
         try:
             game = auto_forms.parse_template(path, gid)
         except Exception:
+            log.exception("Reading the options of %s failed", gid[5:])
             return None
         game["note"] = self._settings.get("auto_notes", {}).get(gid, "Built into Archipelago, so no extra APWorld is needed.")
         return game
@@ -251,6 +256,7 @@ class Api:
             with open(path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
         except OSError as e:
+            log.exception("Saving a YAML failed")
             return {"error": f"Couldn't save {os.path.basename(path)}: {e.strerror or e}. Try another folder."}
         self._settings["save_dir"] = os.path.dirname(path)
         self._save()
@@ -407,6 +413,17 @@ class Api:
         return {"file": os.path.basename(path), "name": "" if name is None else str(name), "game": game, "gid": gid,
                 "options": options, "notes": notes}
 
+    def log_error(self, text):
+        """An error in the page, for the log."""
+        applog.page_error(text)
+
+    def open_log(self):
+        """Show the log file in Explorer, ready to be sent to someone."""
+        if not os.path.isfile(applog.LOG_FILE):
+            return {"error": "There's no log yet."}
+        subprocess.Popen(["explorer", "/select,", os.path.normpath(applog.LOG_FILE)])
+        return {"ok": True}
+
     def open_url(self, url):
         if str(url).startswith(("https://", "http://")):
             webbrowser.open(url)
@@ -442,6 +459,7 @@ class Api:
             rows, when = worlds.load_sheet(os.path.join(SETTINGS_DIR, "games_sheet_cache.json"), force=force)
             worlds.apply_link_fixes(rows, find_data_file("download_links.json") or "")
         except Exception:
+            log.exception("Loading the games sheet failed")
             if self._rows is None:
                 return {"error": "Couldn't load the games sheet. Check your internet and press Refresh."}
             rows, when = self._rows, self._when
@@ -614,7 +632,11 @@ class Api:
                               "no_apworld": "I couldn't find an .apworld file there (in its releases, inside their .zip "
                                             "files, or in the repository). Use 'Open download page' to get it by hand."}
                     .get(str(e), NETWORK_ERROR)}
+        except worlds.InsecureLink as e:
+            log.warning("Looking up %s: %s", name, e)
+            return {"error": f"{e} Use 'Open download page' to get it by hand."}
         except Exception:
+            log.exception("Looking up the download for %s failed", name)
             return {"error": NETWORK_ERROR}
         self._found[name] = (found, folder)
         return {"repo": found["repo"], "release": found["release"], "published": found["published"],
@@ -629,6 +651,7 @@ class Api:
         try:
             dest, backup = worlds.install_apworld(url, file_name, folder, self._backups)
         except Exception as e:
+            log.exception("Installing %s failed", name)
             return {"ok": False, "message": f"Install failed: {e}"}
         info = worlds.apworld_info(dest)
         # An update with a new file name (sonic1-0.5.0 -> sonic1-0.6.0) would leave two copies of the game,
@@ -795,6 +818,7 @@ class Api:
             self._tidy()
             return {"ok": True, "message": f"Done! Game file: {os.path.basename(self._newest_game() or '')}"}
         reason = generator_error(log) or next((l for l in reversed(log.splitlines()) if "Error" in l), "Unknown problem")
+        applog.log.error("Generating failed: %s", reason[:300])
         hint = " (Unlucky shuffle: just try again.)" if "FillError" in log else ""
         return {"ok": False, "message": f"Couldn't generate: {reason[:300]}{hint}"}
 
@@ -874,6 +898,22 @@ _INSTANCE = None
 
 
 def main():
+    """Start Shoreline. If it can't start at all, say so and where the log is, instead of just vanishing."""
+    try:
+        run()
+    except Exception:
+        log.critical("Shoreline couldn't start or stopped unexpectedly", exc_info=True)
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, "Shoreline ran into a problem and has to close.\n\nThe details are in "
+                                             f"this file, which you can send to whoever helps you:\n{applog.LOG_FILE}",
+                                             APP_NAME, 0x10)
+        except (OSError, AttributeError):
+            pass
+        raise SystemExit(1) from None
+
+
+def run():
     if already_running():
         try:
             import ctypes
@@ -882,6 +922,7 @@ def main():
         except (OSError, AttributeError):
             pass
         return
+    applog.start()
     page = find_data_file("index.html")
     with open(find_data_file("games.json"), encoding="utf-8") as f:
         data = json.load(f)

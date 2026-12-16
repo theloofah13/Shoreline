@@ -10,6 +10,7 @@ Safety, before any of Shoreline's code is imported:
 import atexit
 import html
 import json
+import logging
 import os
 import re
 import shutil
@@ -18,6 +19,7 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True  # no __pycache__ folders left behind
+logging.lastResort = None  # errors the tests cause on purpose aren't printed
 TESTS = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(os.path.dirname(TESTS), "source")
 
@@ -54,10 +56,10 @@ import app  # noqa: E402
 
 # the real methods, for tests that use them on temporary folders only (or with a stand-in for Popen)
 ORIGINAL = {n: getattr(app.Api, n) for n in ("install", "host_add_files", "save_yaml", "host_stop", "host_start",
-                                             "open_text_client")}
+                                             "open_text_client", "open_log")}
 for _name in ("install", "uninstall", "save_yaml", "choose_ap_folder", "host_generate", "host_start", "host_stop",
               "host_add_mine", "host_add_files", "host_remove", "host_open_folder", "host_upload", "open_text_client",
-              "open_launcher", "open_url", "open_yaml"):
+              "open_launcher", "open_url", "open_yaml", "open_log"):
     setattr(app.Api, _name, _refuse)
 
 
@@ -134,10 +136,12 @@ def run_page(test_js, forms, state=None, names=None, queue=None, budget_ms=30000
     path = os.path.join(work, "page.html")
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
+    # VS Code can pass on a Windows compatibility setting that makes Edge relaunch itself, losing its output
+    env = {k: v for k, v in os.environ.items() if k.upper() != "__COMPAT_LAYER"}
     out = subprocess.run([EDGE, "--headless=new", "--disable-gpu", "--no-first-run",
                           "--user-data-dir=" + os.path.join(work, "profile"), f"--virtual-time-budget={budget_ms}",
                           "--dump-dom", "file:///" + path.replace("\\", "/")],
-                         capture_output=True, timeout=180).stdout.decode("utf-8", "replace")
+                         capture_output=True, timeout=180, env=env).stdout.decode("utf-8", "replace")
     m = re.search(r'<pre id="result">(.*?)</pre>', out, re.S)
     if not m:
         raise AssertionError("The page didn't report a result (it may have stopped on an error).")

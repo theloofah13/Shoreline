@@ -120,6 +120,7 @@ Everything it saves lives in **`%APPDATA%\ArchipelagoYamlMaker\`**:
 | `apworld_backups\` | APWorlds that were replaced or uninstalled. The 5 newest backups of each are kept |
 | `multiworld\players\` | YAMLs collected for hosting |
 | `multiworld\output\` | Generated multiworld `.zip` files (the 10 newest are kept) |
+| `shoreline.log`, `shoreline.log.1` | The error log, for when something goes wrong (1 MB at most) |
 | `settings (last opened).json` | A copy of your settings from the last time Shoreline started fine |
 
 Shoreline changes Archipelago's own files in only two places: it puts APWorlds into
@@ -168,6 +169,7 @@ Shoreline.exe
  ├─ app.py      opens a window (pywebview → Edge WebView2) showing index.html, and gives the
  │              page everything: game forms, files, Archipelago, installs, hosting
  ├─ core.py     settings, finding Archipelago, running its generator, hosting helpers
+ ├─ applog.py   the error log
  ├─ worlds.py   the community games sheet, installed APWorlds, GitHub downloads, ROM checks,
  │              update checks
  ├─ item_names.py  item and location names for the suggestions
@@ -206,6 +208,9 @@ games.json      the hand-made text for some games + the glossary
      downloaded.
   3. An `.apworld` kept as a file in the repository.
   4. A link that goes straight to an `.apworld`.
+
+  Downloads only travel over encrypted connections (`https://`). `http://` links are switched to `https://`,
+  and a site that sends the file unencrypted anyway is refused.
 - **Better download links** go in `source\download_links.json` (sheet game name → link). They
   replace the sheet's link everywhere: installing, update checks and the ROM check. Use it for
   games the sheet only links to a Discord post.
@@ -298,7 +303,7 @@ Archipelago is only asked to check YAMLs (`--skip_output`), never to change anyt
 |---|---|
 | `index.html` | The interface (HTML/CSS/JS) |
 | `games.json` | Hand-made labels and help for some games, and the glossary |
-| `app.py`, `core.py`, `worlds.py`, `item_names.py`, `auto_forms.py` | The app (see "How it works") |
+| `app.py`, `core.py`, `applog.py`, `worlds.py`, `item_names.py`, `auto_forms.py` | The app (see "How it works") |
 | `new_game.py` | Drafts a hand-made game entry |
 | `build.py` | Build script |
 | `make_logo.py`, `logo.svg`, `logo.ico` | The logo |
@@ -377,6 +382,9 @@ from memory.
 
 ## Troubleshooting
 
+- **Something went wrong and you want help**: press **Open the log** at the bottom of the page and send
+  `shoreline.log` to whoever helps you. It lists errors, and your Shoreline, Windows and Python versions.
+  Windows user names are taken out of folder paths. It can mention games, file names and player names.
 - **"Couldn't find ArchipelagoGenerate.exe"**: choose your Archipelago folder (the one that
   contains `ArchipelagoGenerate.exe`).
 - **A hand-made game says its options "couldn't be checked against the latest version"**: the

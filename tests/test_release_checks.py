@@ -5,6 +5,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -113,6 +114,10 @@ class Downloads(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
         url = f"http://127.0.0.1:{server.server_address[1]}/big.apworld"
+        # this stand-in site is on this PC and has no certificate, so the https rule is switched off for it
+        patch = mock.patch.object(worlds, "_secure", side_effect=lambda u: u)
+        patch.start()
+        self.addCleanup(patch.stop)
         with self.assertRaises(ValueError):
             worlds._download(url, limit=1000)
         self.assertEqual(len(worlds._download(url, limit=10_000)), 5000)

@@ -67,6 +67,8 @@
   .game span { color: var(--muted); font-size: 12px; }
   .game.add { background: var(--yellow); color: #000; border-left-color: #000; text-align: center; }
   .game.add b { text-shadow: none; }
+  .foot { max-width: 1240px; margin: 0 auto; padding: 0 28px 20px; color: var(--muted); font-size: 12.5px; }
+  .foot .linkish { color: var(--link); text-decoration: underline; cursor: pointer; background: none; border: 0; padding: 0; font: inherit; }
   .games-hint { max-width: 1240px; margin: 4px auto 0; padding: 0 28px; color: var(--muted); font-size: 12px; }
 
   main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); gap: 18px;
@@ -352,6 +354,7 @@
     <div class="note" id="gamenote"></div>
   </aside>
 </main>
+<p class="foot">Something not working? <button class="linkish" id="open-log">Open the log</button> and send the file to whoever helps you.</p>
 
 <!-- Add a game -->
 <div class="modal" id="finder" hidden>
@@ -506,7 +509,13 @@ document.addEventListener("click", e => {
 window.addEventListener("unhandledrejection", e => {
   const why = String(e.reason && (e.reason.message || e.reason) || "unknown problem").split("\n")[0].slice(0, 200);
   setStatus(`Something went wrong: ${why}`, "err");
+  logError(e.reason && (e.reason.stack || e.reason.message) || e.reason);
 });
+window.addEventListener("error", e => logError(`${e.message} (line ${e.lineno})\n${e.error && e.error.stack || ""}`));
+// Errors also go into the log file, for "Open log". Logging must never cause an error itself.
+function logError(what) {
+  try { Promise.resolve(api && api.log_error && api.log_error(String(what))).catch(() => {}); } catch {}
+}
 
 // ask("Remove it?", "Remove") -> true/false;  tell("Something happened.") just shows a message.
 function ask(message, yes = "OK", no = "Cancel") {
@@ -1428,6 +1437,7 @@ async function chooseFolder() {
   return res.folder;
 }
 $("apfolder").onclick = chooseFolder;
+$("open-log").onclick = async () => { const r = await api.open_log(); if (r.error) await tell(r.error); };
 
 $("check").onclick = async () => {
   if (!needName()) return;
