@@ -11,8 +11,10 @@
   :root {
     --grass: #3fab41;
     --grass-dark: #2e8a31;
-    --panel: rgba(0, 0, 0, .17);
-    --panel-2: rgba(0, 0, 0, .28);
+    /* dark enough for white and --muted text to be easy to read (4.5:1 or more): test_accessibility.py checks */
+    --panel: rgba(0, 0, 0, .36);
+    --panel-2: rgba(0, 0, 0, .48);
+    --popup: #206a23;
     --line: rgba(0, 0, 0, .28);
     --text: #ffffff;
     --muted: rgba(255, 255, 255, .82);
@@ -68,9 +70,13 @@
   .game span { color: var(--muted); font-size: 12px; }
   .game.add { background: var(--yellow); color: #000; border-left-color: #000; text-align: center; }
   .game.add b { text-shadow: none; }
-  .foot { max-width: 1240px; margin: 0 auto; padding: 0 28px 20px; color: var(--muted); font-size: 12.5px; }
+  .game.add span { color: #3a3000; }
+  /* small text straight on the grass gets a dark backing */
+  .foot, .games-hint { width: fit-content; max-width: calc(100% - 56px); margin: 0 0 20px max(28px, calc(50% - 592px));
+    padding: 3px 10px; border-radius: 4px; background: var(--panel); color: var(--muted); font-size: 12.5px; }
+  .games-hint { margin-top: 8px; margin-bottom: 0; }
+  .games-hint:empty { display: none; }
   .foot .linkish { color: var(--link); text-decoration: underline; cursor: pointer; background: none; border: 0; padding: 0; font: inherit; }
-  .games-hint { max-width: 1240px; margin: 4px auto 0; padding: 0 28px; color: var(--muted); font-size: 12px; }
 
   main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); gap: 18px;
     max-width: 1240px; margin: 16px auto 0; padding: 0 28px 40px; align-items: start; }
@@ -212,7 +218,7 @@
   .suggest[hidden] { display: none; }
   .suggest li { padding: 4px 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .suggest li.hi { background: var(--yellow); }
-  .suggest li small { color: #666; margin-left: 6px; }
+  .suggest li small { color: #444; margin-left: 6px; }
   .names-hint { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); }
   .names-hint.warn { color: #000; background: #f0de94; border-radius: 4px; padding: 2px 8px; justify-self: start; }
   .names-hint:empty { display: none; }
@@ -271,7 +277,7 @@
   .modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: safe center; justify-content: center; z-index: 10; padding: 20px; overflow: auto;
     animation: fadein .18s ease-out; }
   .modal[hidden] { display: none; }
-  .modal > .card { background: var(--grass-dark); width: min(1120px, 100%); max-height: min(94vh, calc(100vh - 40px)); display: flex; flex-direction: column;
+  .modal > .card { background: var(--popup); width: min(1120px, 100%); max-height: min(94vh, calc(100vh - 40px)); display: flex; flex-direction: column;
     box-shadow: 0 18px 50px rgba(0,0,0,.4); animation: popin .24s var(--ease); }
   .modal > .card:focus { outline: none; }
   /* Short windows: the small pop-ups scroll as a whole, the host window scrolls under its title. */
@@ -295,6 +301,7 @@
   .list tr.sel td { background: var(--yellow); }
   .list td.c { text-align: center; }
   .list .upd { color: #8a5a00; font-weight: 500; }
+  .list tr.sel .upd { color: #5a3b00; }
   .finder-detail { overflow: auto; max-height: 64vh; padding-right: 4px; }
   .finder-detail h3 { margin: 0 0 8px; font: 400 26px/1.1 var(--title); text-transform: uppercase; text-shadow: 1px 1px 2px #000; }
   .finder-detail p { margin: 4px 0; font-size: 14px; }

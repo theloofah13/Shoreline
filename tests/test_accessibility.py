@@ -44,6 +44,7 @@ class Accessibility(unittest.TestCase):
         self.assertEqual(self.focus(), ["finder", "Alpha"])
         self.p.press("ArrowDown", "ArrowDown", "ArrowDown")  # stops at the last one
         self.assertEqual(self.focus(), ["finder", "Gamma"])
+        self.assertEqual(self.p.js("return $('ftable').querySelectorAll('[tabindex=\"0\"]').length;"), 1, "one stop for Tab")
         self.p.press("Home", "ArrowDown", "Enter")
         self.assertEqual(self.p.js("return [$('fdetail').querySelector('h3').textContent, "
                                    "$('ftable').querySelector('[aria-selected=true]').dataset.key];"), ["Beta", "Beta"])
@@ -129,6 +130,27 @@ class Accessibility(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(self.p.js("""return [...document.querySelectorAll("#form input, #form textarea")].filter(i =>
           !i.labels.length && !i.getAttribute("aria-label")).map(i => i.outerHTML);"""), [])
+
+    def test_text_stands_out_from_its_background(self):
+        """4.5:1 or more, the usual guideline (WCAG AA), for each text colour on each kind of background."""
+        low = self.p.js("""const css = getComputedStyle(document.documentElement);
+          const ctx = document.createElement("canvas").getContext("2d");
+          const paint = (...layers) => { for (const c of layers) { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); }
+            return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+          const light = rgb => rgb.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+            .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+          const v = n => css.getPropertyValue(n).trim(), bg = s => getComputedStyle(document.querySelector(s)).backgroundColor;
+          const grass = v("--grass"), low = [];
+          for (const [where, layers] of [["panel", [grass, bg("#form")]], ["game", [grass, bg(".game:not(.active)")]],
+              ["open game", [grass, bg(".game.active")]], ["foot", [grass, bg(".foot")]],
+              ["pop-up", [grass, bg("#host > .card")]]])
+            for (const text of ["--text", "--muted", "--link"]) {
+              const a = light(paint(...layers)), b = light(paint(...layers, v(text)));
+              const ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+              if (ratio < 4.5) low.push(`${text} on ${where}: ${ratio.toFixed(2)}`);
+            }
+          return low;""")
+        self.assertEqual(low, [])
 
     def test_everything_can_be_reached_in_small_windows(self):
         self.p.js(HOST + "return 1;")
