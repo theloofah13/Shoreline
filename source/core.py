@@ -11,7 +11,7 @@ import tempfile
 import time
 
 APP_NAME = "Shoreline"
-VERSION = "1.3.4+"  # set to the release number when releasing; "+" = changes since that release
+VERSION = "1.3.5"  # set to the release number when releasing; "+" = changes since that release
 PORT = 38281  # Archipelago's standard server port
 UPLOAD_PAGE = "https://archipelago.gg/uploads"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
