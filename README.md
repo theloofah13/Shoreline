@@ -297,6 +297,12 @@ settings are never touched. Installing, uninstalling, saving and hosting are swi
 Archipelago is only asked to check YAMLs (`--skip_output`), never to change anything. See
 `tests\helpers.py`.
 
+**On GitHub:** after every push, and every Monday, GitHub runs Ruff and the basic tests on a fresh Windows
+PC, checks that the .exe still builds, and checks the libraries for known security holes (see the
+**Actions** tab, and `.github\workflows\tests.yml`). The Archipelago, online and real-app tests still
+need to be run on your own PC before a release. Once a month, Dependabot suggests library updates as
+pull requests. Nothing changes until one is merged.
+
 ### Files in `source\`
 
 | File | Purpose |
