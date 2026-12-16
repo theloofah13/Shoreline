@@ -113,7 +113,7 @@ class Api:
         s, changed = self._settings, False
         for old, game in retired.items():
             new = f"auto:{game}"
-            for k in ("values", "names", "setups"):
+            for k in ("values", "names", "setups", "colors"):
                 d = s.get(k)
                 if isinstance(d, dict) and old in d:
                     d.setdefault(new, d[old])
@@ -159,12 +159,13 @@ class Api:
     def get_state(self):
         s = self._settings
         return {"my_games": s.get("my_games", []), "names": s.get("names", {}), "values": s.get("values", {}),
-                "last": s.get("last"), "setups": s.get("setups", {}), "ap_folder": self._ap_folder(),
+                "last": s.get("last"), "setups": s.get("setups", {}), "colors": s.get("colors", {}),
+                "ap_folder": self._ap_folder(),
                 "settings_problem": core.DAMAGED}
 
     def save_state(self, state):
         with self._lock:
-            for k in ("my_games", "names", "values", "last", "setups"):
+            for k in ("my_games", "names", "values", "last", "setups", "colors"):
                 if k in state:
                     self._settings[k] = state[k]
             error = save_settings(self._settings)

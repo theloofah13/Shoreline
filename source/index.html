@@ -95,6 +95,8 @@
   @keyframes fadein { from { opacity: 0; } }
 
   .form-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .game-color { display: flex; align-items: center; gap: 8px; margin-left: auto; font-weight: 400; }
+  .game-color input { width: 44px; height: 32px; padding: 2px; background: #fff; border: 1px solid #000; border-radius: 3px; cursor: pointer; }
   .name-row { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
   .name-row input { min-width: 0; }
   .name-row label { font-weight: 400; white-space: nowrap; }
@@ -585,9 +587,10 @@ $("ask-input").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $
 
 /* ------------------------------------------------------------------ saved state
    { my_games: [ids], names: {id: slot name}, values: {id: options}, last: id,
-     setups: {id: {active: setup name, saved: {setup name: {name: slot name, values}}}} }
+     setups: {id: {active: setup name, saved: {setup name: {name: slot name, values}}}},
+     colors: {id: "#rrggbb"}, only for games whose color was changed }
    names/values hold the setup being edited; setups keeps every named setup. Kept in settings.json. */
-let state = { my_games: [], names: {}, values: {}, last: null, setups: {} };
+let state = { my_games: [], names: {}, values: {}, last: null, setups: {}, colors: {} };
 
 // A game's setups. Games from before setups existed start with one, "Main", holding what they had.
 function setupsOf(id) {
@@ -612,7 +615,8 @@ function persist() {
   state.last = current ? current.id : null;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const s = { my_games: state.my_games, names: state.names, values: state.values, last: state.last, setups: state.setups };
+    const s = { my_games: state.my_games, names: state.names, values: state.values, last: state.last, setups: state.setups,
+      colors: state.colors };
     api.save_state(s).then(r => showSaveProblem(r && r.error)).catch(e => showSaveProblem(String(e && e.message || e)));
   }, 150);
 }
@@ -676,15 +680,15 @@ function cleanValue(f, v) {
 const defs = {};
 async function gameDef(id) {
   if (!(id in defs)) {
-    const g = await api.get_form(id);
-    if (g && (g.auto || !g.color)) g.color = colorFor(id);
-    defs[id] = g;
+    defs[id] = await api.get_form(id);
   }
   return defs[id];
 }
 // After installing or uninstalling, forms are fetched again.
 const forgetForms = () => { for (const k in defs) delete defs[k]; };
 const shortName = id => LIB[id] ? LIB[id].short : id.replace(/^auto:/, "");
+const ownColor = id => LIB[id] && LIB[id].color || colorFor(id);
+const colorOf = id => state.colors[id] || ownColor(id);
 
 
 /* ------------------------------------------------------------------ my games (drag to reorder) */
@@ -698,7 +702,7 @@ function renderGameList() {
   for (const id of state.my_games) {
     const b = document.createElement("button");
     b.className = "game" + (current && current.id === id ? " active" : "");
-    b.style.setProperty("--c", LIB[id] ? LIB[id].color : colorFor(id));
+    b.style.setProperty("--c", colorOf(id));
     b.dataset.id = id;
     b.innerHTML = `<b>${esc(shortName(id))}</b><span>${LIB[id] ? esc(LIB[id].tag) : "From your Archipelago"}</span>`;
     b.onclick = () => pick(id);
@@ -771,7 +775,7 @@ async function pick(id) {
   const saved = state.values[id] || {};
   for (const f of allFields(current)) if (saved[f.key] !== undefined) values[f.key] = cleanValue(f, saved[f.key]);
   renderGameList();
-  document.documentElement.style.setProperty("--c", current.color || colorFor(id));
+  document.documentElement.style.setProperty("--c", colorOf(id));
   renderForm();
   $("side").hidden = false;
   $("gamenote").innerHTML = noteHtml(current.note || "Built into Archipelago, so no extra APWorld is needed.");
@@ -870,11 +874,24 @@ function makeSelect(options, value, onChange, { label = "", small = false } = {}
 /* ------------------------------------------------------------------ the options form */
 let rowFor = {};  // option key -> its row in the form
 
+// The color of the open game: the bar on its tile and the line under its title. No color = back to its own.
+function setColor(color) {
+  const id = current.id;
+  if (color && color !== ownColor(id)) state.colors[id] = color; else delete state.colors[id];
+  document.documentElement.style.setProperty("--c", colorOf(id));
+  $("games").querySelector(".game.active").style.setProperty("--c", colorOf(id));
+  $("color-reset").hidden = !state.colors[id];
+  persist();
+}
+
 function renderForm() {
   const f = $("form"), had = f.contains(document.activeElement) && document.activeElement.id;
   rowFor = {};
   f.innerHTML = `
     <div class="form-head"><h2 class="title"><span>${esc(current.game)}</span></h2>
+      <div class="game-color"><button class="linkish" id="color-reset" aria-label="Reset color" ${state.colors[current.id] ? "" : "hidden"}>Reset</button>
+        <label for="color">Color</label><input type="color" id="color" list="color-list" value="${colorOf(current.id)}">
+        <datalist id="color-list">${COLORS.map(c => `<option value="${c}"></option>`).join("")}</datalist></div>
       <button class="btn secondary" id="remove">Remove</button></div>
     <div class="name-row"><label for="pname">Player name</label>
       <input type="text" id="pname" maxlength="16" placeholder="Your slot name" value="${esc(state.names[current.id] || "")}"></div>
@@ -886,6 +903,8 @@ function renderForm() {
       <button class="linkish" id="setup-del">Delete</button></div>`;
   renderSetupBar();
   $("pname").oninput = update;
+  $("color").oninput = e => setColor(e.target.value);
+  $("color-reset").onclick = () => { setColor(null); $("color").value = colorOf(current.id); $("color").focus(); };
   $("remove").onclick = async () => {
     const id = current.id;
     if (await ask(`Remove ${current.game} from your games?\n\nYour settings for it are kept, in case you add it again.`, "Remove")) {

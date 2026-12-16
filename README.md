@@ -53,6 +53,12 @@ It's a Windows app: one file, `Shoreline.exe`, with nothing to install.
    "Unlucky shuffle" (a FillError) means the YAML is fine but that particular random roll
    didn't work out. Shoreline retries automatically.
 
+### Game colors
+
+Every game has its own color, shown on its tile and under its title. To change it, open the game and click the
+**Color** box next to **Remove**: pick one of the ready-made colors, or **Other…** for any color. **Reset** goes
+back to the original. It only changes how the game looks in Shoreline, not your YAML.
+
 ### Setups
 
 Each game can keep several **setups**, each with its own options and slot name. Examples are
@@ -122,7 +128,7 @@ Everything it saves lives in **`%APPDATA%\ArchipelagoYamlMaker\`**:
 
 | File / folder | What it is |
 |---|---|
-| `settings.json` | Your games list, setups, slot names, chosen options, Archipelago folder, last save folder and room |
+| `settings.json` | Your games list, setups, slot names, game colors, chosen options, Archipelago folder, last save folder and room |
 | `games_sheet_cache.json` | Cached copy of the community games list (refreshed every 24 hours, or with **Refresh list**) |
 | `names_builtin.json`, `names\` | Item and location names for the suggestions (refreshed weekly / when a game's APWorld changes) |
 | `update_check.json` | The last check for APWorld updates (at most every 12 hours) |

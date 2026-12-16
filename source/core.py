@@ -11,7 +11,7 @@ import tempfile
 import time
 
 APP_NAME = "Shoreline"
-VERSION = "1.4.0"  # set to the release number when releasing; "+" = changes since that release
+VERSION = "1.4.0+"  # set to the release number when releasing; "+" = changes since that release
 PORT = 38281  # Archipelago's standard server port
 UPLOAD_PAGE = "https://archipelago.gg/uploads"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -92,11 +92,13 @@ def _repair(s):
     text = lambda v: isinstance(v, str)
     table = lambda v, ok: isinstance(v, dict) and all(text(k) and ok(x) for k, x in v.items())
     setup = lambda v: isinstance(v, dict) and text(v.get("active")) and table(v.get("saved"), lambda x: isinstance(x, dict))
+    color = lambda v: text(v) and re.fullmatch("#[0-9a-f]{6}", v) is not None
     shapes = {
         "my_games": lambda v: isinstance(v, list) and all(text(x) for x in v),
         "names": lambda v: table(v, text),
         "values": lambda v: table(v, lambda x: isinstance(x, dict)),
         "setups": lambda v: table(v, setup),
+        "colors": lambda v: table(v, color),
         "last": lambda v: v is None or text(v),
         "ap_folder": lambda v: v is None or text(v),
         "save_dir": lambda v: v is None or text(v),
@@ -108,7 +110,7 @@ def _repair(s):
         "server_pid": lambda v: v is None or isinstance(v, int),
     }
     entry_ok = {  # for tables: keep the good entries, drop only the broken ones
-        "names": text, "values": lambda x: isinstance(x, dict), "setups": setup, "installed_from": text,
+        "names": text, "values": lambda x: isinstance(x, dict), "setups": setup, "colors": color, "installed_from": text,
         "installed_tag": lambda x: x is None or text(x), "auto_notes": text,
     }
     bad = []
