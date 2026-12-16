@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.dont_write_bytecode = True  # no __pycache__ folders left behind
 logging.lastResort = None  # errors the tests cause on purpose aren't printed
@@ -160,7 +161,16 @@ class LivePage:
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             self.page = cdp.Page(cdp.page_socket_url(port))
-            self.js("for (let i = 0; i < 100 && !(api && current); i++) await sleep(50); return 1;")
+            end = time.time() + 30
+            while True:  # the page may still be loading: then its scripts (or the page itself) aren't there yet
+                try:
+                    if self.js("return !!(api && current && document.readyState === 'complete');"):
+                        break
+                except RuntimeError:
+                    pass
+                if time.time() > end:
+                    raise TimeoutError("the page never finished loading")
+                time.sleep(0.05)
         except BaseException:
             self.close()
             raise
